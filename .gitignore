@@ -216,3 +216,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Datasets: large, licensed for academic use; download separately (see data/README.md)
+data/*
+!data/README.md
+
+# macOS
+.DS_Store

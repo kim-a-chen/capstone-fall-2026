@@ -66,6 +66,12 @@
     "5": 0.223
   },
   "list_sorted_desc_share": 0.6188068756319515,
+  "padding_check": {
+    "lists_with_duplicates": 0.7669507438971545,
+    "dup_same_score": 1.0,
+    "dups_after_prefix": 1.0,
+    "prefix_sorted_all": 1.0
+  },
   "raw_top1_exact": 0.48195868842987144,
   "norm_top1_exact": 0.48467427415860176,
   "top1_corpus_wer": {

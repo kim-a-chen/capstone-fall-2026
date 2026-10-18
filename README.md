@@ -16,9 +16,12 @@ src/capstone/         shared code, installed into the environment by uv sync
   metrics.py          scoring against the reference: normalization, WER and S/D/I, the N-best oracle, prompt kinds
   features.py         reference-free descriptors of an N-best list (distinct hypotheses, score spread, disagreement)
 notebooks/
-  01_sap_hypo5_eda    integrity and splits, baseline WER, oracle headroom, error types, per-speaker difficulty, prompt kinds
-  02_hyporadise_eda   inventory per sub-corpus, the CORAAL anomaly, domain gap vs SAP, scores, recommended pool
-report/eda/           eda_findings.md (plain-language findings), the numbers the notebooks write, figures/
+  kchen_sap_hypo5_eda         integrity and splits, baseline WER, oracle headroom, error types, per-speaker difficulty,
+                              prompt kinds
+  kchen_sap_hypo5_errors_eda  normalization against the paper's, NoErr/Err split, length, disagreement spans, error position
+  kchen_hyporadise_eda        inventory per sub-corpus, the CORAAL anomaly, domain gap vs SAP, scores, recommended pool
+report/eda/                   README.md (high-level findings and the decisions that follow), kchen_eda_findings.md
+                              (detailed findings with figures), the numbers the notebooks write, figures/
 tests/                checks on the scoring and feature code (uv run pytest)
 pyproject.toml        Python dependencies, managed with uv; uv.lock pins them
 ```

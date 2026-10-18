@@ -1,7 +1,7 @@
 # EDA findings
 
-Overview of the findings from the text-only datasets. Findings were produced by `notebooks/kchen_sap_hypo5_eda.ipynb` or `notebooks/kchen_hyporadise_eda.ipynb` and saved in
-`eda_numbers.json` and `hp_eda_numbers.json` beside this page. The figures shown are the notebooks' own, from `figures/`.
+Overview of the findings from the text-only datasets. Findings were produced by `notebooks/kchen_sap_hypo5_eda.ipynb`, `notebooks/kchen_sap_hypo5_errors_eda.ipynb` or
+`notebooks/kchen_hyporadise_eda.ipynb` and saved in `eda_numbers.json`, `eda_numbers_03.json` and `hp_eda_numbers.json` beside this page. The figures shown are the notebooks' own, from `figures/`.
 
 ## SAP-Hypo5 (primary: dysarthric speech, 5-best lists from a Whisper fine-tuned on SAP)
 
@@ -74,6 +74,49 @@ already-correct examples; drop `atis` (narrow vocabulary, 56% SAP token coverage
 ![WER CDF](figures/hp_03_wer_cdf.png)
 *Cumulative distribution of per-utterance top-1 WER; SAP-Hypo5 in black.*
 
+## SAP-Hypo5, further checks (errors notebook)
+
+These sections were added after the first pass. Two of them are about conventions, so that our numbers can be compared
+with the SAP-Hypo5 paper and with any model a teammate trains; the rest are about the shape of the errors, which decides
+whether word-level correction and word highlighting are reasonable things to build.
+
+**Why the duplicates exist.** 77% of 5-best lists contain a duplicate. Every duplicate carries the score of its first
+occurrence, sits after the distinct prefix, and the prefix is score-sorted, in 100% of lists. So the list is "five distinct
+hypotheses, then padding", exactly as the paper describes, and the count of distinct hypotheses means the 50-beam search
+found no more alternatives. The duplicate count carries no information of its own.
+
+**Our normalization against the paper's.** Ours drops apostrophes; the paper keeps them. On the baseline it makes almost no
+difference: test WER 0.1358 against 0.1364, and only 0.4% of the paper-policy errors are apostrophe-only. Our numbers can be
+compared with the paper's directly. Apostrophes will matter for corrector outputs, where the paper found a third of one
+model's regressions were contraction mismatches, so corrected text should be scored under both policies.
+
+**The paper's NoErr / Err split.** Under the paper's normalization our scoring reproduces its test table exactly: 1,080
+utterances with no error and 1,567 with errors, 13.64% WER overall and 21.98% on the Err set. Comparisons with the paper are
+on identical footing.
+
+**By utterance length.** Short utterances are much harder and have the most selection headroom: train WER 0.39 at 4 words
+or fewer against 0.10 at 14 to 18 words, with an 11-point top-1 to oracle gap against 2 to 3 elsewhere. Long utterances are
+hard differently: at 25 words or more, 61% are wrong in every candidate. On typical speech (the HyPoradise pool) short
+utterances are also harder, but by a factor of 1.5 rather than 4.
+
+![WER by length](figures/sap3_D_length.png)
+*Top-1 and oracle corpus WER by reference length: SAP-Hypo5 train (left) and the HyPoradise pool of typical speech (right).*
+
+**Where the hypotheses disagree against where the errors are.** Flagging the top-1 words at which other candidates differ
+covers 16% of tokens; 42% of flagged words are actual errors (11% for flagging at random) and 60% of error words get
+flagged. Precision rises with list diversity, from 0.21 at two distinct hypotheses to 0.57 at five. The hard limit is
+deletions: 29% of errors are reference words missing from the top-1, with nothing to highlight.
+
+![Disagreement spans](figures/sap3_G_disagreement_spans.png)
+*Precision of disagreement flags, the share of tokens flagged (random-flagging precision), and recall, by distinct hypotheses.*
+
+**Where in the utterance errors fall.** 60% of substitution and deletion errors are in the second half of the reference.
+The last word is wrong 14.3% of the time, middle words 10.0% and the first word 8.0%. A moderate end-of-utterance effect, no
+truncation, so errors are local and can occur anywhere.
+
+![Error position](figures/sap3_I_error_position.png)
+*Share of substitution and deletion errors by relative position in the reference, train.*
+
 ## What this suggests for the project design
 
 - Leaving the transcript alone must be the default: half of all utterances are already right.
@@ -85,3 +128,7 @@ already-correct examples; drop `atis` (narrow vocabulary, 56% SAP token coverage
   depends on how the list was built.
 - SAP's scores and list shapes have to be learned from SAP; HyPoradise serves only as a pool of correction
   examples.
+- Score under our normalization and report the paper's alongside it, so numbers stay comparable with Zheng et al.; report
+  the Err-only WER as well as the overall number.
+- Report results by utterance-length band as well as pooled, since the short and long ends fail in different ways.
+- Highlighting doubtful words from list disagreement is viable as a first version; it cannot show deletions.

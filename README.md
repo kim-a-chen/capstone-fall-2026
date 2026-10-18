@@ -2,14 +2,25 @@
 
 Capstone project, Berkeley MIDS DATASCI 210 (Fall 2026). A decision layer on top of an unmodified open-weights
 speech recognizer that, per utterance, passes the transcript through, sends it to a corrector, or abstains, so
-that people with dysarthria can be understood without enrollment.
+that people with dysarthria can be understood without enrolling their voice first.
+
+The repository is built in project order: data, then exploratory analysis, then baselines and the models that
+follow from what the analysis shows.
 
 ## Layout
 
 ```
-data/           the three datasets, downloaded locally and never committed; data/README.md has the commands
-pyproject.toml  Python dependencies, managed with uv
-uv.lock         pinned versions of everything uv installs
+data/                 the datasets, downloaded locally and never committed; data/README.md has the commands
+src/capstone/         shared code, installed into the environment by uv sync
+  data.py             loaders for SAP-Hypo5 and HyPoradise-v0 as tidy DataFrames
+  metrics.py          scoring against the reference: normalization, WER and S/D/I, the N-best oracle, prompt kinds
+  features.py         reference-free descriptors of an N-best list (distinct hypotheses, score spread, disagreement)
+notebooks/
+  01_sap_hypo5_eda    integrity and splits, baseline WER, oracle headroom, error types, per-speaker difficulty, prompt kinds
+  02_hyporadise_eda   inventory per sub-corpus, the CORAAL anomaly, domain gap vs SAP, scores, recommended pool
+report/eda/           eda_findings.md (plain-language findings), the numbers the notebooks write, figures/
+tests/                checks on the scoring and feature code (uv run pytest)
+pyproject.toml        Python dependencies, managed with uv; uv.lock pins them
 ```
 
 ## Setup
@@ -21,7 +32,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.13. uv installs a matchin
 curl -LsSf https://astral.sh/uv/install.sh | sh        # macOS / Linux
 # Windows: powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 
-# 2. create the environment from uv.lock (makes .venv/ in the repo, git-ignored)
+# 2. create the environment from uv.lock (makes .venv/ in the repo, git-ignored) and install src/capstone
 uv sync
 
 # 3. fetch the datasets (see data/README.md for details and licences)
@@ -35,13 +46,24 @@ Everyday use:
 
 ```bash
 uv run jupyter lab                 # notebooks, with the project environment as the kernel
-uv run python some_script.py       # any script, inside the environment
+uv run pytest                      # tests
 uv add <package>                   # add a dependency; updates pyproject.toml and uv.lock, commit both
 ```
 
 `uv run` resolves the environment automatically, so there is no need to activate `.venv` by hand.
 
+## Using the library
+
+```python
+from capstone.data import load_sap_all, load_hyporadise_all
+from capstone.features import prepare, NBEST_FEATURES
+
+df = prepare(load_sap_all())          # one row per utterance: hyps, scores, ref, normalized text,
+                                      # top-1 WER and S/D/I, oracle WER and rank, N-best descriptors
+df[NBEST_FEATURES].describe()
+```
+
 ## Data
 
 See [data/README.md](data/README.md): SAP-Hypo5 and HyPoradise-v0 from Hugging Face, TORGO from the University
-of Toronto.
+of Toronto, each with its terms and citation.

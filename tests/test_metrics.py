@@ -3,13 +3,19 @@
 import math
 
 from capstone.features import NBEST_FEATURES, nbest_features
-from capstone.metrics import corpus_wer, normalize, oracle, unique_hyps, wer, word_errors
+from capstone.metrics import corpus_wer, normalize, normalize_zheng, oracle, unique_hyps, wer, word_errors
 
 
 def test_normalize_is_symmetric_and_simple():
     assert normalize("Her's, the DOG!") == "hers the dog"
     assert normalize("don’t") == "dont"
     assert normalize(normalize("  A   b ")) == normalize("A b")
+
+
+def test_normalize_zheng_keeps_apostrophes_and_composes():
+    assert normalize_zheng("Don’t, STOP!") == "don't stop"
+    for t in ["Her's the dog.", "it’s X-ray time", "plain words"]:
+        assert normalize(normalize_zheng(t)) == normalize(t)
 
 
 def test_word_errors_and_wer():

@@ -7,6 +7,10 @@ Normalization (``normalize``), applied identically to hypotheses and references:
 lowercase; drop apostrophes (``her's`` == ``hers``); replace every other non-alphanumeric
 character with a space; collapse whitespace. Numbers are left as written, because SAP
 references spell them out.
+
+A second policy, ``normalize_zheng``, keeps apostrophes. It is the one Zheng et al. (the SAP-Hypo5
+paper) score under, so comparisons with their numbers use it. For any text,
+``normalize(normalize_zheng(t)) == normalize(t)``.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import pandas as pd
 _APOS = re.compile(r"[‘’'`]")
 _NONWORD = re.compile(r"[^a-z0-9 ]+")
 _WS = re.compile(r"\s+")
+_KEEP_APOS = re.compile(r"[^a-z0-9' ]+")
 
 
 def normalize(text: str) -> str:
@@ -30,6 +35,12 @@ def normalize(text: str) -> str:
     t = _APOS.sub("", text.lower())
     t = _NONWORD.sub(" ", t)
     return _WS.sub(" ", t).strip()
+
+
+def normalize_zheng(text: str) -> str:
+    """Zheng et al.'s policy: lowercase, punctuation stripped, apostrophes kept."""
+    t = text.lower().replace("’", "'").replace("‘", "'").replace("`", "'")
+    return _WS.sub(" ", _KEEP_APOS.sub(" ", t)).strip()
 
 
 # --------------------------------------------------------------------------- #

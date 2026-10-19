@@ -6,12 +6,17 @@ Common columns:
     ref     str                 reference transcript
     split   str                 "train" | "dev" | "test"
 
-Every row has an ``id`` (the join key for results, see report/project/interfaces.md): ``fname`` for
-SAP-Hypo5, ``{corpus}-{split}-{row}`` for HyPoradise. SAP rows add ``fname``, ``speaker_id`` and
+Every row has an ``id``, the key that model outputs are joined back on when scored (docs/scoring.md):
+``fname`` for SAP-Hypo5, ``{corpus}-{split}-{row}`` for HyPoradise. SAP rows add ``fname``, ``speaker_id`` and
 ``prompt_id``; HyPoradise rows add ``corpus``.
 
 SAP filenames are ``{guid}_{n1}_{n2}.wav``. The dataset does not document this format, so
 ``speaker_id`` (the guid) and ``prompt_id`` (n1) are derived columns, n2 is not used.
+
+Split protocols (``assign_split``). The published dev and test share 93 speakers, so anything tuned on
+dev has seen most test speakers. ``"published"`` keeps the dataset's splits, for comparability with the
+paper. ``"speaker-disjoint"`` keeps train and re-divides the dev and test speakers so that none is on
+both sides. Both are options; the protocol used is stated with every result.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ import re
 from pathlib import Path
 from typing import Iterable
 
+import numpy as np
 import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parents[2]  # src/capstone/data.py -> repo root
@@ -86,6 +92,32 @@ def load_sap(split: str, data_dir: Path | str = SAP_DIR) -> pd.DataFrame:
 def load_sap_all(splits: Iterable[str] = SAP_SPLITS, data_dir: Path | str = SAP_DIR) -> pd.DataFrame:
     """Concatenate several SAP-Hypo5 splits."""
     return pd.concat([load_sap(s, data_dir) for s in splits], ignore_index=True)
+
+
+SPLIT_PROTOCOLS = ("published", "speaker-disjoint")
+
+
+def speaker_disjoint_split(df: pd.DataFrame, n_test_speakers: int = 50, seed: int = 0) -> pd.Series:
+    """Re-divide SAP-Hypo5 so that no speaker is in two splits.
+
+    Train is unchanged. From the speakers of the published dev and test together (101 speakers,
+    93 of them in both), ``n_test_speakers`` drawn at random become the test speakers and the rest
+    the dev speakers. Needs all three published splits in ``df``. Returns a ``split`` Series.
+    """
+    if set(df["split"]) != set(SAP_SPLITS):
+        raise ValueError("speaker_disjoint_split needs the three published splits together")
+    pool = sorted(set(df.loc[df["split"] != "train", "speaker_id"]))
+    test = set(np.random.default_rng(seed).permutation(pool)[:n_test_speakers])
+    out = np.where(df["split"] == "train", "train", np.where(df["speaker_id"].isin(test), "test", "dev"))
+    return pd.Series(out, index=df.index, name="split")
+
+
+def assign_split(df: pd.DataFrame, protocol: str = "published", **kwargs) -> pd.Series:
+    """The ``split`` of every row under a protocol: the dataset's own splits (``published``) or
+    :func:`speaker_disjoint_split` (``speaker-disjoint``; ``kwargs`` go to it)."""
+    if protocol not in SPLIT_PROTOCOLS:
+        raise ValueError(f"protocol must be one of {SPLIT_PROTOCOLS}, got {protocol!r}")
+    return df["split"].rename("split") if protocol == "published" else speaker_disjoint_split(df, **kwargs)
 
 
 # --------------------------------------------------------------------------- #

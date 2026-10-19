@@ -32,6 +32,21 @@ uv run hf download PeacefulData/HyPoradise-v0 --repo-type dataset --local-dir da
 - **HyPoradise-v0**: https://huggingface.co/datasets/PeacefulData/HyPoradise-v0. MIT licence. Cite Chen et al.,
   "HyPoradise: An Open Baseline for Generative Speech Recognition with Large Language Models", NeurIPS 2023.
 
+## Speaker-disjoint split of SAP-Hypo5 (derived, optional)
+
+SAP-Hypo5's dev and test splits share 93 speakers, so a model validated on dev has seen most of the test
+speakers. As an alternative protocol, the loaders can keep train as is and re-divide the dev and test speakers
+so that none is on both sides (`capstone.data.assign_split`, protocol `speaker-disjoint`: 50 held-out test
+speakers, the rest dev). To train or validate on that split outside this code, write it out in SAP-Hypo5's own
+file format:
+
+```bash
+uv run python scripts/export_splits.py        # writes data/SAP-Hypo5-speaker-disjoint/{train,dev,test}.json
+```
+
+The published split stays the default and is what comparisons with the paper use. Whichever protocol a result
+was produced under is stated with it.
+
 ## TORGO (University of Toronto)
 
 TORGO is audio and is distributed as four archives from the University of Toronto, about 9.6 GB compressed and

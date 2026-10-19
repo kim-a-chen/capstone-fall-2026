@@ -2,8 +2,8 @@
 
 Exploratory analysis of the two text-only datasets before any model is built. The detailed findings, with figures and
 the numbers behind every statement, are in [kchen_eda_findings.md](kchen_eda_findings.md). This page is the short version:
-the findings that matter for design, and the decisions they lead to. The decisions are proposals from the analysis, to be
-confirmed by the team before the design document is written.
+the findings that matter for design, and the decisions they lead to. The decisions are proposals from the analysis; the ones the
+team has adopted are reflected in [docs/design.md](../docs/design.md).
 
 ## Findings
 
@@ -51,10 +51,10 @@ confirmed by the team before the design document is written.
 | File | What it is |
 |---|---|
 | `kchen_eda_findings.md` | the detailed findings with figures |
-| `eda_numbers.json` | numbers from `notebooks/kchen_sap_hypo5_eda.ipynb` |
-| `eda_numbers_03.json` | numbers from `notebooks/kchen_sap_hypo5_errors_eda.ipynb` |
-| `hp_eda_numbers.json` | numbers from `notebooks/kchen_hyporadise_eda.ipynb` |
-| `figures/` | the notebooks' figures (`sap_*`, `sap3_*`, `hp_*`) |
+| `results/eda/eda_numbers.json` | numbers from `notebooks/kchen_sap_hypo5_eda.ipynb` |
+| `results/eda/eda_numbers_03.json` | numbers from `notebooks/kchen_sap_hypo5_errors_eda.ipynb` |
+| `results/eda/hp_eda_numbers.json` | numbers from `notebooks/kchen_hyporadise_eda.ipynb` |
+| `results/eda/figures/` | the notebooks' figures (`sap_*`, `sap3_*`, `hp_*`) |
 
 To regenerate everything, from `notebooks/`:
 

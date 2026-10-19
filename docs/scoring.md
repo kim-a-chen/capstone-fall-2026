@@ -19,8 +19,7 @@ uv run python scripts/score.py --outputs my_model.jsonl --name my_model
 uv run python scripts/score.py --outputs my_model.jsonl --name my_model --protocol speaker-disjoint
 ```
 
-The file must cover every test utterance of the chosen protocol (2,647 under `published`, 1,488 under
-`speaker-disjoint`); the script refuses a partial file rather than scoring it silently. Results go to a JSON file under `report/evaluation/` and the main table prints to the terminal. Several `--outputs` files can be scored in one run, each with its own `--name`.
+The file must cover every test utterance of the chosen protocol (2,647 under `published`, 1,488 under `speaker-disjoint`); the script refuses a partial file rather than scoring it silently. Results go to a JSON file under `results/evaluation/` and the main table prints to the terminal. Several `--outputs` files can be scored in one run, each with its own `--name`.
 
 ## What is reported, and what each number means
 
@@ -47,8 +46,7 @@ Text is normalized identically on both sides before comparison: lowercase, apost
 The published dev and test splits share 93 speakers, so a model validated on dev has seen most test speakers. Two protocols are available (`capstone.data.assign_split`):
 
 - **published** (default): the dataset's own splits. Comparable with the paper.
-- **speaker-disjoint**: train unchanged; the 101 dev-and-test speakers re-divided into 50 held-out test speakers and 51 dev speakers, none on both sides. `scripts/export_splits.py` writes it as files in the dataset's own
-  format, so a model can be trained and validated on it with any loader (see `data/README.md`).
+- **speaker-disjoint**: train unchanged; the 101 dev-and-test speakers re-divided into 50 held-out test speakers and 51 dev speakers, none on both sides. `scripts/export_splits.py` writes it as files in the dataset's own format, so a model can be trained and validated on it with any loader (see `data/README.md`).
 
 Validation does not change a model's weights, but decisions made from it do: which checkpoint to keep, when to stop, which hyperparameters to use. Under the speaker-disjoint protocol those decisions are made on speakers who are not in the test set. Numbers are compared within a protocol, never across: the two test sets contain different speakers.
 

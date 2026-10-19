@@ -223,3 +223,6 @@ data/*
 
 # macOS
 .DS_Store
+
+# Trained models: rebuilt by scripts/train_gate.py; the scores they produce are committed under results/gate/scores/
+models/

@@ -15,11 +15,20 @@ Path("my_model.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
 Then, from the repository root:
 
 ```bash
-uv run python scripts/score.py --outputs my_model.jsonl --name my_model
-uv run python scripts/score.py --outputs my_model.jsonl --name my_model --protocol speaker-disjoint
+uv run python scripts/score.py --outputs my_model.jsonl --name my_model --out results/evaluation/my_model.json
+uv run python scripts/score.py --outputs my_model.jsonl --name my_model --protocol speaker-disjoint --out results/evaluation/my_model_speaker_disjoint.json
 ```
 
-The file must cover every test utterance of the chosen protocol (2,647 under `published`, 1,488 under `speaker-disjoint`); the script refuses a partial file rather than scoring it silently. Results go to a JSON file under `results/evaluation/` and the main table prints to the terminal. Several `--outputs` files can be scored in one run, each with its own `--name`.
+The file must cover every test utterance of the chosen protocol (2,647 under `published`, 1,488 under `speaker-disjoint`); the script refuses a partial file rather than scoring it silently. Results go to the JSON file named by `--out` and the main table prints to the terminal; give `--out`, because without it the script writes to the reference-numbers file below. Several `--outputs` files can be scored in one run, each with its own `--name`.
+
+Without `--outputs` the same command scores only what the dataset already holds, the recogniser's top-1 and the oracle, and writes the reference numbers every model is read against ([report/evaluation.md](../report/evaluation.md)):
+
+```bash
+uv run python scripts/score.py                               # results/evaluation/reference_numbers.json
+uv run python scripts/score.py --protocol speaker-disjoint   # results/evaluation/reference_numbers_speaker_disjoint.json
+```
+
+Both take about two minutes; `--no-meaning-errors` skips the meaning-error flags (and the need for spaCy's model).
 
 ## What is reported, and what each number means
 

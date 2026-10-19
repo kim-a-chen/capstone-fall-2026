@@ -78,6 +78,17 @@ and character error rate agree with readers equally, at 89%.
 - **It is unvalidated where it matters most.** Both human checks are on typical speech. A listener study on dysarthric utterances, or the rater check Tomanek et al. describe, is the open item.
 - **It is not a new metric, and we say so.** Human-validated meaning measures exist; what is new here is counting, per utterance, the meaning errors a corrector for dysarthric speech fixes against the ones it introduces, and using that to decide when to abstain.
 
+## Re-running the checks
+
+The two human-label sets are small public CSV files; `data/README.md` has the download lines (pinned to a commit).
+Then, from the repository root:
+
+```bash
+uv run python scripts/check_meaning_errors.py          # about a minute; writes results/meaning_errors/human_labels.json
+```
+
+Every number in the two tables above is in that file. The SemScore comparison is not reproduced here (see above).
+
 ## Files
 
 | File | What it is |

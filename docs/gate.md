@@ -59,6 +59,56 @@ Against the recogniser's own score used the same way, which is the reference poi
 - **Coverage reached** by the dev-chosen threshold on test, and the split of decisions.
 - **Calibration error**: how far the predicted probabilities are from observed rates.
 
+## Training the gate
+
+One command trains a gate on the train split, sets its abstain threshold on the protocol's dev rows, reports it on the
+protocol's test rows, and writes three files: the numbers (`results/gate/<tag>_<protocol>.json`), a score and decision
+for every test utterance (`results/gate/scores/scores_<tag>_<protocol>.jsonl`) and the model (`models/<tag>_<protocol>.joblib`,
+not committed). Each run takes about a minute; the boosted model a few. Needs `data/SAP-Hypo5` (see `data/README.md`).
+
+```bash
+uv run python scripts/train_gate.py --protocol published|speaker-disjoint \
+    [--model simple|boosted] [--features nbest|score-free|nbest+shape|score-free+shape] \
+    [--label wrong|meaning_error] [--compare-to <tag>] [--tag <name>] [--coverage 0.8]
+```
+
+The protocol is always given, and every gate is trained under both. Train is the same set under both protocols; what
+changes is where the threshold is chosen (dev) and where the gate is reported (test), and the two test sets hold
+different speakers, so numbers are compared within a protocol, never across. `--compare-to` names an earlier gate's tag
+and adds the paired, speaker-resampled difference against that gate's scores file for the same protocol; that file
+must exist, and only the final gate's scores files are committed, so train the earlier gate first (the order below
+does that). The default tag is `<model>_<label>`. The final gate on its own, without a comparison, is the step-5
+command in the root README's Setup.
+
+The commands that produced the committed results, in the order the gate was built
+([report/gate.md](../report/gate.md)):
+
+```bash
+# 1. The simple gate on the "wrong" label: logistic regression on the six N-best descriptors
+uv run python scripts/train_gate.py --protocol published
+uv run python scripts/train_gate.py --protocol speaker-disjoint
+
+# 2. The same model on the meaning-error label, compared with 1
+uv run python scripts/train_gate.py --protocol published        --label meaning_error --compare-to simple_wrong
+uv run python scripts/train_gate.py --protocol speaker-disjoint --label meaning_error --compare-to simple_wrong
+
+# 3. The boosted gate with the five list-shape descriptors, compared with 2 (the final gate)
+uv run python scripts/train_gate.py --protocol published        --model boosted --features nbest+shape --label meaning_error --compare-to simple_meaning_error
+uv run python scripts/train_gate.py --protocol speaker-disjoint --model boosted --features nbest+shape --label meaning_error --compare-to simple_meaning_error
+
+# 3b. Its score-free variant, for a recogniser that exposes no per-hypothesis scores
+uv run python scripts/train_gate.py --protocol published        --model boosted --features score-free+shape --label meaning_error --compare-to simple_meaning_error --tag boosted_meaning_error_scorefree
+uv run python scripts/train_gate.py --protocol speaker-disjoint --model boosted --features score-free+shape --label meaning_error --compare-to simple_meaning_error --tag boosted_meaning_error_scorefree
+```
+
+The choice between 2 and 3 is recorded in `results/gate/final.json`: the rule (lower meaning-error rate at 80% coverage
+on the speaker-disjoint dev rows; a paired interval that includes zero is a tie, and a tie goes to the simpler model),
+the dev numbers of both gates, and the outcome. The script does not write that file; the comparison is made from the
+two gates' dev scores after both have been trained.
+
+To train the gate on a different label, feature set or coverage, run the command with those options under both
+protocols and give it a `--tag`; the report page lists what each committed file is.
+
 ## Using the output
 
 For every test utterance the script writes a row to `results/gate/scores/scores_<tag>_<protocol>.jsonl`:

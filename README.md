@@ -1,16 +1,11 @@
 # Zero-Enrollment AI Communication Companion
 
-Capstone project, Berkeley MIDS DATASCI 210 (Fall 2026). A decision layer on top of an unmodified open-weights
-speech recognizer that, per utterance, passes the transcript through, sends it to a corrector, or abstains, so
-that people with dysarthria can be understood without enrolling their voice first.
-
-The repository is built in project order: data, then exploratory analysis, then how a model is scored, then the
-models that follow from what the analysis shows. The design of the whole project is in [docs/design.md](docs/design.md).
+Capstone project, Berkeley MIDS DATASCI 210 (Fall 2026). A decision layer on top of an unmodified open-weights speech recognizer that, per utterance, passes the transcript through, sends it to a corrector, or abstains, so that people with dysarthria can be understood without enrolling their voice first.
 
 ## Layout
 
 ```
-data/                 the datasets, downloaded locally and never committed; data/README.md has the commands
+data/                 the datasets, downloaded locally; data/README.md has the commands
 src/capstone/         shared code, installed into the environment by uv sync
   data.py             loaders for SAP-Hypo5 and HyPoradise-v0 as tidy DataFrames; split protocols (published or
                       speaker-disjoint)
@@ -37,7 +32,7 @@ scripts/
   check_meaning_errors.py     runs the human-label checks of the meaning-error measure (results/meaning_errors/)
   train_gate.py               trains the gate under a protocol and reports it against the recogniser's own score
                               (results/gate/); saves the model under models/ (not committed)
-report/                       what each stage found, prose only: eda.md (findings and the decisions that follow),
+report/                       eda.md (findings and the decisions that follow),
                               kchen_eda_findings.md (detailed EDA findings with figures), evaluation.md (the reference
                               numbers every model is read against), gate.md (how well each gate decides, and which is final)
 results/                      what the notebooks and scripts write, one folder per stage: eda/ (numbers and figures),
@@ -57,24 +52,43 @@ pyproject.toml        Python dependencies, managed with uv; uv.lock pins them
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.13. uv installs a matching Python if none is present.
+Run these in order on a fresh clone. At the end the environment is installed, the data is in place under both split protocols, the final gate is trained locally, and the committed numbers have been reproduced. Requires [uv](https://docs.astral.sh/uv/) and Python 3.13; uv installs a matching Python if none is present.
+
+SAP-Hypo5 is always read under a protocol: `published` (the dataset's own splits, comparable with the paper) or `speaker-disjoint` (no speaker in both dev and test; `docs/scoring.md`, "Split protocols"). Everything is run under both, and numbers are compared within a protocol, never across.
 
 ```bash
-# 1. install uv (once)
+# 1. Install uv (once)
 curl -LsSf https://astral.sh/uv/install.sh | sh        # macOS / Linux
 # Windows: powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 
-# 2. create the environment from uv.lock (makes .venv/ in the repo, git-ignored) and install src/capstone
+# 2. Create the environment from uv.lock (.venv/ in the repo, git-ignored) and install src/capstone
 uv sync
 
-# 3. fetch the datasets (see data/README.md for details and licences)
+# 3. Get the data (details and licences: data/README.md). TORGO is audio, 9.6 GB, and is not needed yet.
 uv run hf download xiuwenz2/SAP-Hypo5 --repo-type dataset --local-dir data/SAP-Hypo5
 uv run hf download PeacefulData/HyPoradise-v0 --repo-type dataset --local-dir data/HyPoradise-v0
+
+# 4. Prepare the data: write the speaker-disjoint split as files in SAP-Hypo5's own format, so a model can be
+#    trained on it with any loader.
+#    writes: data/SAP-Hypo5-speaker-disjoint/{train,dev,test}.json (git-ignored)
+uv run python scripts/export_splits.py
+
+# 5. Train the final gate under both protocols. This is the model report/gate.md chose: gradient boosting on the
+#    six N-best descriptors plus the five list-shape descriptors, predicting a meaning error (docs/gate.md).
+#    A few minutes each. 
+#    writes: models/boosted_meaning_error_<protocol>.joblib (git-ignored; what Gate.load reads),
+#            results/gate/boosted_meaning_error_<protocol>.json and results/gate/scores/scores_boosted_meaning_error_<protocol>.jsonl
+uv run python scripts/train_gate.py --protocol published        --model boosted --features nbest+shape --label meaning_error
+uv run python scripts/train_gate.py --protocol speaker-disjoint --model boosted --features nbest+shape --label meaning_error
+
+# 6. Check the setup: the tests, and the reference numbers every model is read against (about two minutes each;
+#    they should reproduce the committed results/evaluation/reference_numbers*.json)
+uv run pytest
+uv run python scripts/score.py
+uv run python scripts/score.py --protocol speaker-disjoint
 ```
 
-TORGO is audio, about 9.6 GB compressed; its download commands are in [data/README.md](data/README.md).
-
-Everyday use:
+Everyday use after that:
 
 ```bash
 uv run jupyter lab                 # notebooks, with the project environment as the kernel
@@ -82,17 +96,31 @@ uv run pytest                      # tests
 uv add <package>                   # add a dependency; updates pyproject.toml and uv.lock, commit both
 ```
 
-`uv run` resolves the environment automatically, so there is no need to activate `.venv` by hand.
+`uv run` resolves the environment automatically, so there is no need to activate `.venv` by hand. The EDA's findings
+are in `report/eda.md` and do not need re-running.
 
-## Using the library
+## Scoring a model
 
-```python
-from capstone.data import load_sap_all, load_hyporadise_all
-from capstone.features import prepare, NBEST_FEATURES
+Write one `{"id": <fname>, "output": <text>}` line per test utterance of the protocol (2,647 published, 1,488
+speaker-disjoint), then score it against the reference numbers and the oracle under the same metrics
+(`docs/scoring.md`). Give `--out`; without it the script writes to the reference-numbers file.
 
-df = prepare(load_sap_all())          # one row per utterance: hyps, scores, ref, normalized text,
-                                      # top-1 WER and S/D/I, oracle WER and rank, N-best descriptors
-df[NBEST_FEATURES].describe()
+```bash
+uv run python scripts/score.py --outputs my_model.jsonl --name my_model --out results/evaluation/my_model.json
+uv run python scripts/score.py --outputs my_model.jsonl --name my_model --protocol speaker-disjoint --out results/evaluation/my_model_speaker_disjoint.json
+```
+
+## Other commands
+
+```bash
+# The meaning-error measure checked against released human labels                        docs/meaning_errors_evidence.md
+#   needs:  data/HATS-en/ and data/wer-is-unaware/ (two CSV files; download lines in data/README.md)
+#   writes: results/meaning_errors/human_labels.json
+uv run python scripts/check_meaning_errors.py
+
+# The other gates (the simple gate on either label, the score-free variant): docs/gate.md, "Training the gate",
+# which lists the eight commands that built everything under results/gate/
+uv run python scripts/train_gate.py --protocol published|speaker-disjoint [--model simple|boosted] [--features ...] [--label wrong|meaning_error] [--compare-to <tag>]
 ```
 
 ## Data

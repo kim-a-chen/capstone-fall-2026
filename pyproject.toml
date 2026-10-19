@@ -13,12 +13,17 @@ dependencies = [
     "pandas>=2.2",
     "scikit-learn>=1.5",
     "jiwer>=3.0",             # word error rate and alignments
+    "spacy>=3.8",             # part-of-speech tags for the meaning-error measure and list-shape features
+    "en-core-web-sm",         # spaCy's small English model, pinned below
     # plotting and notebooks
     "matplotlib>=3.9",
     "seaborn>=0.13",
     "jupyter>=1.1",
     "ipykernel>=6.29",
 ]
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [dependency-groups]
 dev = ["pytest>=8.0"]

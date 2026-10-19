@@ -7,9 +7,9 @@ so "fixed" and "broken" are always reported next to WER.
 
 - metrics: ``per_utterance`` returns one row per utterance (error counts, correctness);
   ``aggregate`` turns any such frame into the summary numbers. A new per-utterance measure
-  (for example a harmful-error flag) is a function ``(outputs_n, refs_n) -> array`` passed as
-  ``flags``; it is reported as a rate for top-1 and output, plus how often the output removed
-  or introduced it.
+  (for example the meaning-error flags) is a function ``(outputs_n, refs_n) -> array`` passed as
+  ``flags``, or one returning a DataFrame of several boolean columns; each is reported as a rate
+  for top-1 and output, plus how often the output removed or introduced it.
 - slices: ``by_group(frame, column)`` aggregates per value of any column, so a new
   stratification is a new column on the rows.
 - intervals: ``speaker_bootstrap(speakers, stat)`` gives 95% intervals for any statistic by
@@ -30,7 +30,7 @@ from .metrics import normalize, normalize_zheng, oracle, word_errors
 
 NORMALIZERS: dict[str, Callable[[str], str]] = {"ours": normalize, "zheng": normalize_zheng}
 
-Flag = Callable[[Sequence[str], Sequence[str]], np.ndarray]
+Flag = Callable[[Sequence[str], Sequence[str]], "np.ndarray | pd.DataFrame"]
 
 
 # --------------------------------------------------------------------------- #
@@ -68,8 +68,12 @@ def per_utterance(
         index=rows.index,
     )
     for name, fn in (flags or {}).items():
-        f[f"{name}_top1"] = np.asarray(fn(top1, R))
-        f[f"{name}_output"] = f[f"{name}_top1"] if outputs is None else np.asarray(fn(O, R))
+        t = fn(top1, R)
+        o = t if outputs is None else fn(O, R)
+        cols = list(t.columns) if isinstance(t, pd.DataFrame) else [name]
+        for c in cols:
+            f[f"{c}_top1"] = np.asarray(t[c] if isinstance(t, pd.DataFrame) else t)
+            f[f"{c}_output"] = np.asarray(o[c] if isinstance(o, pd.DataFrame) else o)
     return f
 
 
@@ -161,9 +165,32 @@ def wer_stat(f: pd.DataFrame, cols: Sequence[str] = ("err_top1", "err_output", "
     return stat
 
 
+def flag_stat(f: pd.DataFrame, flag: str):
+    """A ``stat`` for :func:`speaker_bootstrap`: the rate of ``flag`` for top-1 and output, how often
+    the output removed or introduced it, and the paired difference ``output - top1``."""
+    t, o = f[f"{flag}_top1"].to_numpy(bool), f[f"{flag}_output"].to_numpy(bool)
+
+    def stat(idx):
+        return {f"{flag}_top1": t[idx].mean(), f"{flag}_output": o[idx].mean(),
+                f"{flag}_fixed": (t[idx] & ~o[idx]).mean(), f"{flag}_introduced": (~t[idx] & o[idx]).mean(),
+                f"{flag}_output_minus_top1": o[idx].mean() - t[idx].mean()}
+
+    return stat
+
+
 # --------------------------------------------------------------------------- #
 # Holding back the least confident utterances
 # --------------------------------------------------------------------------- #
+def rate_at(conf: np.ndarray, flag: np.ndarray, coverage: float = 0.8, empty: np.ndarray | None = None) -> float:
+    """Share of the ``coverage`` most confident utterances that carry ``flag`` (a boolean per
+    utterance). Empty outputs are held back first, as in :func:`wer_at`."""
+    conf = np.asarray(conf, float)
+    if empty is not None:
+        conf = np.where(empty, -np.inf, conf)
+    k = max(1, int(round(coverage * len(conf))))
+    return float(np.asarray(flag, bool)[np.argsort(-conf)[:k]].mean())
+
+
 def wer_at(conf: np.ndarray, err: np.ndarray, n_ref: np.ndarray, coverage: float = 0.8,
            empty: np.ndarray | None = None) -> float:
     """Corpus WER of the ``coverage`` most confident utterances. An empty output counts as

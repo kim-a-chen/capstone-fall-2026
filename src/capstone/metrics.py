@@ -67,6 +67,16 @@ def wer(hyp: str, ref: str) -> float:
     return (s + d + i) / n
 
 
+def cer(hyp: str, ref: str) -> float:
+    """Character error rate of one normalized pair (same argument order as :func:`wer`). An empty
+    reference scores 1 if anything was written, else 0; an empty hypothesis scores 1."""
+    if not ref:
+        return float(bool(hyp))
+    if not hyp:
+        return 1.0
+    return float(jiwer.cer(ref, hyp))
+
+
 def corpus_wer(hyps: Sequence[str], refs: Sequence[str]) -> float:
     """Corpus WER: total errors over total reference words."""
     err = tot = 0

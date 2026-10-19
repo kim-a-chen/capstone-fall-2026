@@ -1,0 +1,88 @@
+{
+  "rule": "lower meaning-error rate at 80% coverage on the speaker-disjoint dev rows (2,004 utterances, 51 speakers); a paired speaker-resampled interval that includes zero is a tie, and a tie goes to the simpler model",
+  "dev_speaker_disjoint": {
+    "meaning_error@80%_simple_meaning_error": {
+      "estimate": 0.32252027448534,
+      "lo": 0.2564242433468068,
+      "hi": 0.4064601329363067
+    },
+    "wer@80%_simple_meaning_error": {
+      "estimate": 0.08308520618346453,
+      "lo": 0.061258751734871275,
+      "hi": 0.1145646907988306
+    },
+    "meaning_error@80%_boosted_meaning_error": {
+      "estimate": 0.3156581409856519,
+      "lo": 0.2434394404237851,
+      "hi": 0.40273180705708905
+    },
+    "wer@80%_boosted_meaning_error": {
+      "estimate": 0.0791586053595686,
+      "lo": 0.057129910711187705,
+      "hi": 0.11128599549912471
+    },
+    "meaning_error@80%_boosted_meaning_error_scorefree": {
+      "estimate": 0.3312538989394885,
+      "lo": 0.2555057823329178,
+      "hi": 0.41763595256418223
+    },
+    "wer@80%_boosted_meaning_error_scorefree": {
+      "estimate": 0.09101722723543888,
+      "lo": 0.06382853429177066,
+      "hi": 0.1313713153520759
+    },
+    "boosted_minus_simple": {
+      "estimate": -0.006862133499688061,
+      "lo": -0.015969218147335228,
+      "hi": -0.0017501898356749993
+    },
+    "scorefree_minus_simple": {
+      "estimate": 0.008733624454148492,
+      "lo": -0.005789531080628232,
+      "hi": 0.01609065017150859
+    }
+  },
+  "final": "boosted_meaning_error",
+  "candidates": {
+    "simple_meaning_error": {
+      "model": "nbest",
+      "columns": [
+        "n_unique",
+        "top1_score",
+        "score_std",
+        "softmax_entropy",
+        "mean_pairwise_wer",
+        "top1_len"
+      ]
+    },
+    "boosted_meaning_error": {
+      "model": "nbest+shape",
+      "columns": [
+        "n_unique",
+        "top1_score",
+        "score_std",
+        "softmax_entropy",
+        "mean_pairwise_wer",
+        "top1_len",
+        "len_range",
+        "mean_pair_cer",
+        "share_dis_words",
+        "n_dis_content",
+        "max_dis_content"
+      ]
+    },
+    "boosted_meaning_error_scorefree": {
+      "model": "score-free+shape",
+      "columns": [
+        "n_unique",
+        "mean_pairwise_wer",
+        "top1_len",
+        "len_range",
+        "mean_pair_cer",
+        "share_dis_words",
+        "n_dis_content",
+        "max_dis_content"
+      ]
+    }
+  }
+}

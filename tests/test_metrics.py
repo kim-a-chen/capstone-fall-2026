@@ -1,6 +1,8 @@
-"""Checks on the scoring and feature code; no data files needed."""
+"""Checks on the scoring and feature code."""
 
 import math
+
+import pytest
 
 from capstone.features import NBEST_FEATURES, nbest_features
 from capstone.metrics import corpus_wer, normalize, normalize_zheng, oracle, unique_hyps, wer, word_errors
@@ -46,3 +48,14 @@ def test_nbest_features_collapsed_and_diverse_lists():
     assert many["n_unique"] == 3 and 0 < many["mean_pairwise_wer"] <= 1 and 0 < many["softmax_entropy"] <= 1
     assert math.isnan(nbest_features(["the cat", "a cat"], None)["top1_score"])
     assert set(NBEST_FEATURES) <= set(many)
+
+
+def test_list_shape_features_collapsed_and_diverse():
+    from capstone.features import LIST_SHAPE_FEATURES, list_shape_features
+
+    one = list_shape_features(["the cat sat"] * 5, ["DET", "NOUN", "VERB"])
+    assert all(one[k] == 0 for k in LIST_SHAPE_FEATURES)
+    many = list_shape_features(["the cat sat", "the dog sat", "the cat sat down"], ["DET", "NOUN", "VERB"])
+    assert many["len_range"] == 1 and 0 < many["mean_pair_cer"] < 1
+    assert many["share_dis_words"] == pytest.approx(1 / 3)  # only "cat" is disputed
+    assert many["n_dis_content"] == 1 and many["max_dis_content"] == pytest.approx(0.5)  # 1 of 2 others disagrees on "cat"

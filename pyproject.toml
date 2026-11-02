@@ -20,6 +20,17 @@ dependencies = [
     "seaborn>=0.13",
     "jupyter>=1.1",
     "ipykernel>=6.29",
+    "torch>=2.4",
+    "transformers>=4.45",
+    "peft>=0.13",
+    "trl>=0.12",
+    "datasets>=3.0",
+    "accelerate>=1.0",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "bitsandbytes>=0.44",
 ]
 
 [tool.uv.sources]
@@ -36,3 +47,6 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "capstone"
+
+[tool.pytest.ini_options]
+markers = ["slow: downloads or trains a model; deselect with -m 'not slow'"]

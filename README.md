@@ -20,6 +20,10 @@ src/capstone/         shared code, installed into the environment by uv sync
                       pronoun, opposing preposition), at any length or in a fluent output
   meaning_checks.py   the measure checked against released human judgements (HATS-en reader preferences, PriMock57
                       clinician labels)
+  corrector.py        the corrector: prompts (generative, Judge-Editor and its two halves), LoRA training on any Hub
+                      model, inference by generation or by the model reranking the candidates, the outputs file
+  pipeline.py         scoring gate plus corrector on what is delivered: four settings, the meaning-error rate at 80%
+                      coverage, paired intervals, the exit check
 notebooks/
   kchen_sap_hypo5_eda         integrity and splits, baseline WER, oracle headroom, error types, per-speaker difficulty,
                               prompt kinds
@@ -32,6 +36,12 @@ scripts/
   check_meaning_errors.py     runs the human-label checks of the meaning-error measure (results/meaning_errors/)
   train_gate.py               trains the gate under a protocol and reports it against the recogniser's own score
                               (results/gate/); saves the model under models/ (not committed)
+  train_corrector.py          trains a corrector adapter on SAP-Hypo5 train or the HyPoradise pool (data/corrector/<run>/,
+                              not committed)
+  select_checkpoint.py        chooses a run's checkpoint on the 479 selection rows, behind the gate, never on a test set
+  run_corrector.py            writes a checkpoint's (or a Hub model's, zero-shot) outputs for every evaluation row
+  score_pipeline.py           scores gate plus corrector under both protocols with the exit check (results/corrector/)
+  setup_training.sh           prepares a fresh machine (an AWS GPU instance) for training: uv, environment, data, gates
 report/                       eda.md (findings and the decisions that follow),
                               kchen_eda_findings.md (detailed EDA findings with figures), evaluation.md (the reference
                               numbers every model is read against), gate.md (how well each gate decides, and which is final)
@@ -44,7 +54,9 @@ docs/                         design.md (what the project is building, why, and 
                               (what the gate is, how its threshold is chosen, how to use its output); meaning_errors.md
                               (the meaning-error measure: definition, how it is used, limits); meaning_errors_evidence.md
                               (the research behind it: related work, the checks against human labels and against SemScore, and
-                              why we kept our definition); interfaces.md
+                              why we kept our definition); corrector.md (what the corrector is given and answers, the three
+                              inference modes, how a checkpoint is chosen and a run is judged, the training commands, and
+                              how to set up a GPU machine); interfaces.md
                               (the row schema and the gate and corrector contracts the pieces meet on)
 tests/                checks on the scoring, feature and evaluation code (uv run pytest)
 pyproject.toml        Python dependencies, managed with uv; uv.lock pins them
@@ -109,6 +121,32 @@ speaker-disjoint), then score it against the reference numbers and the oracle un
 uv run python scripts/score.py --outputs my_model.jsonl --name my_model --out results/evaluation/my_model.json
 uv run python scripts/score.py --outputs my_model.jsonl --name my_model --protocol speaker-disjoint --out results/evaluation/my_model_speaker_disjoint.json
 ```
+
+## Training the corrector
+
+The corrector is a LoRA adapter on an instruct model that reads the candidate list and answers with a transcript, or
+with nothing for unintelligible speech (`docs/corrector.md`: the prompts, the three inference modes, the selection
+rule and the exit check). It needs a GPU. On a fresh machine, one script does the Setup above and trains the gates:
+
+```bash
+git clone -b kchen git@github.com:kim-a-chen/capstone-fall-2026.git && cd capstone-fall-2026
+bash scripts/setup_training.sh                     # uv, environment (gpu extra on CUDA), datasets, splits, gates, fast tests
+```
+
+Then, per run: train, choose the checkpoint on the 479 selection rows (reads no test set), write outputs for every
+evaluation row, and score gate plus corrector under both protocols. The pilot (`--max-steps 50`) comes first and sizes
+the rest.
+
+```bash
+uv run python scripts/train_corrector.py --data sap --out data/corrector/judge_editor_3b --prompt judge-editor \
+    --model Qwen/Qwen2.5-3B-Instruct --chat-template --lora-targets all-linear --gradient-checkpointing
+uv run python scripts/select_checkpoint.py data/corrector/judge_editor_3b --mode rerank_all
+uv run python scripts/run_corrector.py data/corrector/judge_editor_3b/<chosen> --mode rerank_all --rows eval
+uv run python scripts/score_pipeline.py data/corrector/outputs/judge_editor_3b_<chosen>_rerank_all_eval.jsonl --name judge_editor_3b
+```
+
+Checkpoints and outputs stay under `data/corrector/` (git-ignored); `results/corrector/` holds the aggregates.
+`scripts/score_pipeline.py --standin oracle --rows select` checks the scoring without a corrector.
 
 ## Other commands
 

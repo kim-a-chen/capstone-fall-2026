@@ -26,7 +26,7 @@ Inputs for the gate comes from the recogniser's own output for the utterance: th
 - **number of disputed content words**: how many of those disputed words are nouns, verbs, adjectives, adverbs, proper nouns or numbers rather than function words. This needs a part-of-speech tagger (spaCy's small English model) on the top transcript.
 - **how disputed the most disputed content word is**: the share of the other hypotheses that disagree on it. One content word that every alternative renders differently is a stronger warning than several that one alternative changes.
 
-**Why two groups.** The six were the descriptors examined in the EDA notebooks, so the simple gate was built on them first to see how far they go. The five were added for the final gate because the simple gate's weakness is the fluent, nearly-right transcript with one meaning-changing word, and the six descriptors cannot locate a single word. The five are the list's own evidence about which words are in doubt.
+**Why two groups.** The six were the descriptors examined in the EDA notebooks, so the simple gate was built on them first to see how far they go. The five were added for the final gate because the simple gate's weakness is the fluent, nearly-right transcript with one meaning-changing word, and the six descriptors cannot locate a single word. The five are the list's own evidence about which words are in doubt. Tried first on the "wrong" label, with and without the boosted model, they change nothing the intervals can see ([report/gate.md](../report/gate.md)); their value shows once the label is a meaning error.
 
 **Score-free variant.** A different recogniser may expose scores on a different scale, or none. A variant of the gate without the two score-based descriptors (top-1 score and score spread; entropy also depends on scores) is trained alongside, so the design does not rest on one recogniser's scores.
 
@@ -88,6 +88,16 @@ The commands that produced the committed results, in the order the gate was buil
 uv run python scripts/train_gate.py --protocol published
 uv run python scripts/train_gate.py --protocol speaker-disjoint
 
+# 1b. The same model with the five list-shape descriptors added, still on the "wrong" label, compared with 1
+uv run python scripts/train_gate.py --protocol published        --features nbest+shape --label wrong --compare-to simple_wrong --tag simple_wrong_shape
+uv run python scripts/train_gate.py --protocol speaker-disjoint --features nbest+shape --label wrong --compare-to simple_wrong --tag simple_wrong_shape
+
+# 1c. The boosted model on the "wrong" label: on the six descriptors, compared with 1, and on all eleven, compared with 1b
+uv run python scripts/train_gate.py --protocol published        --model boosted --features nbest --label wrong --compare-to simple_wrong --tag boosted_wrong_nbest
+uv run python scripts/train_gate.py --protocol speaker-disjoint --model boosted --features nbest --label wrong --compare-to simple_wrong --tag boosted_wrong_nbest
+uv run python scripts/train_gate.py --protocol published        --model boosted --features nbest+shape --label wrong --compare-to simple_wrong_shape --tag boosted_wrong
+uv run python scripts/train_gate.py --protocol speaker-disjoint --model boosted --features nbest+shape --label wrong --compare-to simple_wrong_shape --tag boosted_wrong
+
 # 2. The same model on the meaning-error label, compared with 1
 uv run python scripts/train_gate.py --protocol published        --label meaning_error --compare-to simple_wrong
 uv run python scripts/train_gate.py --protocol speaker-disjoint --label meaning_error --compare-to simple_wrong
@@ -101,7 +111,7 @@ uv run python scripts/train_gate.py --protocol published        --model boosted 
 uv run python scripts/train_gate.py --protocol speaker-disjoint --model boosted --features score-free+shape --label meaning_error --compare-to simple_meaning_error --tag boosted_meaning_error_scorefree
 ```
 
-The choice between 2 and 3 is recorded in `results/gate/final.json`: the rule (lower meaning-error rate at 80% coverage
+Steps 1b and 1c are the descriptor-and-model ladder on the "wrong" label; their paired comparisons are on the report page and none changed the gate for that label. The choice between 2 and 3 is recorded in `results/gate/final.json`: the rule (lower meaning-error rate at 80% coverage
 on the speaker-disjoint dev rows; a paired interval that includes zero is a tie, and a tie goes to the simpler model),
 the dev numbers of both gates, and the outcome. The script does not write that file; the comparison is made from the
 two gates' dev scores after both have been trained.

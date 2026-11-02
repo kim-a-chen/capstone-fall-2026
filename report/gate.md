@@ -32,13 +32,59 @@ The dev-chosen threshold transfers well under the published protocol (0.798 cove
 loosely under the speaker-disjoint one (0.854), where the 50 held-out speakers happen to be easier than the dev
 speakers. The 965 "correct" decisions are the utterances a corrector would see; nothing is sent anywhere yet.
 
-**What this gate does not know.** It is trained to spot any difference from the reference, so a dropped "the" and
-a swapped name count the same. The next section retrains it on the meaning-error measure.
+## Adding descriptors and a stronger model, still predicting a wrong transcript
+
+Before changing what the gate predicts, two ways of making it stronger on the same label were tried, one at a time so
+that any gain could be attributed: first the five list-shape descriptors ([docs/gate.md](../docs/gate.md)) added to
+the same logistic regression, then gradient boosting with isotonic calibration on all eleven. The boosted model on the
+six descriptors alone is included so the two changes can be read separately. Each gate is paired against the one
+before it, on the same test rows and the same speaker resamples. The rule, set before the numbers were read: a change
+is kept only if the paired difference in WER delivered at 80% coverage has its interval clear of zero, and a tie goes
+to the simpler gate. This comparison is on test and is descriptive; the rule that chose the final gate is applied on
+dev rows (below).
+
+| Published split | simple, 6 descriptors | simple, 11 | boosted, 6 | boosted, 11 |
+|---|---|---|---|---|
+| AUROC, gate | 0.863 [0.841, 0.883] | 0.865 [0.844, 0.885] | 0.872 [0.851, 0.891] | 0.873 [0.853, 0.893] |
+| WER delivered at 80% | 0.076 | 0.075 | 0.074 | 0.073 |
+| WER delivered at 50% | 0.041 | 0.040 | 0.037 | 0.036 |
+| paired against | | simple, 6 | simple, 6 | simple, 11 |
+| difference at 80% | | −0.0012 [−0.0035, +0.0004] | −0.0022 [−0.0041, +0.0019] | −0.0024 [−0.0047, +0.0014] |
+| difference at 50% | | −0.0016 [−0.0038, +0.0014] | −0.0041 [−0.0089, −0.0004] | −0.0040 [−0.0085, −0.0005] |
+| Coverage reached by the dev threshold | 0.798 | 0.791 | 0.805 | 0.804 |
+| Calibration error | 0.032 | 0.032 | 0.028 | 0.028 |
+
+| Speaker-disjoint | simple, 6 descriptors | simple, 11 | boosted, 6 | boosted, 11 |
+|---|---|---|---|---|
+| AUROC, gate | 0.867 [0.838, 0.894] | 0.868 [0.839, 0.895] | 0.875 [0.848, 0.899] | 0.875 [0.849, 0.899] |
+| WER delivered at 80% | 0.065 | 0.064 | 0.062 | 0.061 |
+| WER delivered at 50% | 0.032 | 0.032 | 0.032 | 0.032 |
+| paired against | | simple, 6 | simple, 6 | simple, 11 |
+| difference at 80% | | −0.0002 [−0.0025, +0.0016] | −0.0027 [−0.0055, +0.0021] | −0.0030 [−0.0054, +0.0028] |
+| difference at 50% | | +0.0001 [−0.0021, +0.0023] | −0.0003 [−0.0051, +0.0021] | −0.0007 [−0.0049, +0.0021] |
+| Coverage reached by the dev threshold | 0.854 | 0.853 | 0.850 | 0.856 |
+| Calibration error | 0.023 | 0.026 | 0.025 | 0.024 |
+
+The raw score's rows are the same as in the table above (AUROC 0.691 and 0.667; WER 0.084 and 0.071 at 80%).
+
+On this label neither change earns its place. The five descriptors move AUROC by 0.002 and delivered WER by a tenth
+of a point, with intervals across zero under both protocols. The boosted model lifts AUROC by about 0.01 whether or
+not the five descriptors are there (0.863 to 0.872 on six, 0.865 to 0.873 on eleven), but at 80% coverage that is
+worth a quarter of a WER point with the interval across zero; only at 50% coverage on the published split does its
+gain clear zero, and it does not on the held-out speakers. By the rule every rung is a tie, and the simple
+six-descriptor gate stands as the gate for this label. What the comparison does say is that a linear model on six
+descriptors gets close to what this list can give for "any difference from the reference"; more descriptors and a
+stronger model add resolution among the most suspect utterances, which the 50% figure sees and the product's 80%
+target does not. The lever left is what the gate is asked to predict.
+
+**What these gates do not know.** All four are trained to spot any difference from the reference, so a dropped "the"
+and a swapped name count the same. The next section retrains the simple gate on the meaning-error measure.
 
 ## Simple gate, trained to predict a meaning error
 
 Same model and features, label "the top transcript carries a meaning error" ([docs/meaning_errors.md](../docs/meaning_errors.md)),
-threshold again at 80% coverage on dev. Compared with the raw score and with the gate above, on the same test rows
+threshold again at 80% coverage on dev. Compared with the raw score and with the simple gate trained to predict a wrong
+transcript, on the same test rows
 and the same speaker resamples.
 
 | | Published split | Speaker-disjoint |
@@ -113,6 +159,9 @@ one by the same rule. The route threshold (0.5) also waits for a corrector to tu
 | File | What it is |
 |---|---|
 | `simple_wrong_<protocol>.json` | the simple gate trained to predict a wrong transcript |
+| `simple_wrong_shape_<protocol>.json` | the simple gate with the five list-shape descriptors added, still predicting a wrong transcript |
+| `boosted_wrong_nbest_<protocol>.json` | the boosted model on the six descriptors, predicting a wrong transcript |
+| `boosted_wrong_<protocol>.json` | the boosted model on all eleven descriptors, predicting a wrong transcript |
 | `simple_meaning_error_<protocol>.json` | the simple gate trained to predict a meaning error |
 | `boosted_meaning_error_<protocol>.json` | the final gate |
 | `boosted_meaning_error_scorefree_<protocol>.json` | the score-free fallback |

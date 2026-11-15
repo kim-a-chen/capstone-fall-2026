@@ -17,6 +17,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import pandas as pd
+
 from capstone.corrector import MODES, OUTPUTS_DIR, PROMPTS, ROW_SETS, generate_for_rows, is_hub_id, row_set, sap_rows, write_outputs
 
 
@@ -24,6 +26,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("checkpoint", help="adapter folder (<run>/final or <run>/checkpoint-<step>), or a Hub model id for zero-shot")
     ap.add_argument("--rows", choices=[k for k in ROW_SETS if k != "train"], default="eval")
+    ap.add_argument("--rows-file", type=Path, help="rows from another recogniser in place of --rows: JSON lines with fname, hyps, scores, ref "
+                                                   "(the transfer test, scripts/score_transfer.py); --out is then required")
+    ap.add_argument("--model", help="base model, for a checkpoint folder that has no run.json (then --prompt is needed too)")
     ap.add_argument("--mode", choices=MODES, default="generate")
     ap.add_argument("--prompt", choices=sorted(PROMPTS), help="zero-shot only (a checkpoint's run.json has it)")
     ap.add_argument("--chat-template", action="store_true", help="zero-shot only: wrap prompts in the tokenizer's chat template")
@@ -32,9 +37,15 @@ def main() -> None:
     ap.add_argument("--out", type=Path, help="default data/corrector/outputs/<run>_<checkpoint>_<mode>_<rows>.jsonl")
     a = ap.parse_args()
 
-    rows = row_set(sap_rows(), a.rows)
+    if a.rows_file:
+        if a.out is None:
+            ap.error("--rows-file needs --out")
+        rows = pd.read_json(a.rows_file, lines=True)
+        rows["id"] = rows["fname"]
+    else:
+        rows = row_set(sap_rows(), a.rows)
     zero_shot = is_hub_id(a.checkpoint)
-    outputs, logprobs = generate_for_rows(a.checkpoint, rows, a.max_new_tokens, a.batch_size, prompt=a.prompt, mode=a.mode,
+    outputs, logprobs = generate_for_rows(a.checkpoint, rows, a.max_new_tokens, a.batch_size, model_id=a.model, prompt=a.prompt, mode=a.mode,
                                           chat_template=a.chat_template if zero_shot else None)
     if zero_shot:
         run_name, ckpt_name = f"zeroshot_{a.checkpoint.split('/')[-1]}", a.prompt

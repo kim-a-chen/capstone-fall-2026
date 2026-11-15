@@ -215,13 +215,15 @@ def device() -> str:
 def load_model(model_id: str, adapter: Path | str | None = None, dev: str | None = None, trainable: bool = False,
                load_in_4bit: bool = False):
     """Tokenizer and model on the available device, with a saved LoRA adapter grafted on when given. Half precision
-    on CUDA (bfloat16 where supported), full precision elsewhere. ``load_in_4bit`` quantizes the base weights with
+    on CUDA (bfloat16 where the card has it natively, else float16), full precision elsewhere. ``load_in_4bit`` quantizes the base weights with
     bitsandbytes (CUDA only; ``uv sync --extra gpu``), which is how a 7B model fits a 24 GB card with LoRA."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     dev = dev or device()
-    dtype = (torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16) if dev == "cuda" else torch.float32
+    # Native bf16 only (compute capability 8 and up): with its default, torch reports emulated bf16 on a T4, which
+    # runs but is slow. Cards without it get fp16.
+    dtype = (torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16) if dev == "cuda" else torch.float32
     tok = AutoTokenizer.from_pretrained(model_id)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -319,7 +321,7 @@ def train(examples: pd.DataFrame, eval_examples: pd.DataFrame | None, model_id: 
         num_train_epochs=epochs, max_steps=max_steps, learning_rate=lr, logging_steps=10, report_to="none",
         eval_strategy="steps" if eval_examples is not None else "no", eval_steps=save_steps,
         save_strategy="steps", save_steps=save_steps,
-        bf16=on_cuda and torch.cuda.is_bf16_supported(), fp16=on_cuda and not torch.cuda.is_bf16_supported(),
+        bf16=on_cuda and torch.cuda.is_bf16_supported(including_emulation=False), fp16=on_cuda and not torch.cuda.is_bf16_supported(including_emulation=False),
         max_length=max_length, completion_only_loss=True, packing=False,
         gradient_checkpointing=gradient_checkpointing, use_cpu=model.device.type == "cpu",
     )
@@ -489,7 +491,12 @@ def resolve_run(checkpoint: Path | str, model_id: str | None = None, prompt: str
             raise ValueError("a zero-shot run needs the prompt")
         return {"model": model_id or str(checkpoint), "prompt": prompt, "chat_template": bool(chat_template),
                 "load_in_4bit": False, "max_new_tokens": None, "adapter": None}
-    info = run_info(checkpoint)
+    try:
+        info = run_info(checkpoint)
+    except FileNotFoundError:  # a checkpoint copied without its run.json: the caller must say what it is
+        if model_id is None or prompt is None:
+            raise
+        info = {"model": model_id, "prompt": prompt}
     return {"model": model_id or info["model"], "prompt": prompt or info["prompt"],
             "chat_template": info.get("chat_template", False) if chat_template is None else chat_template,
             "load_in_4bit": info.get("load_in_4bit", False), "max_new_tokens": info.get("max_new_tokens"), "adapter": checkpoint}

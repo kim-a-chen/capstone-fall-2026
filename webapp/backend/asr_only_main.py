@@ -29,6 +29,7 @@ import config
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asr.load_model()   # loads Whisper base (~150 MB) — runs on CPU
+    abstention.load_model()  # loads trained Gate model
     yield
 
 
@@ -62,7 +63,7 @@ async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
         raise HTTPException(status_code=500, detail=f"ASR error: {exc}") from exc
 
     top1_raw = candidates[0]["text"] if candidates else ""
-    decision = abstention.classify(candidates)
+    decision, p_error = abstention.get_decision_and_score(candidates)
 
     # Rewriter stub: return top-1 text regardless, label as "uncertain"
     # so the UI shows "please verify" instead of silently trusting the output.
@@ -76,4 +77,5 @@ async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
         transcript=stub_transcript,
         top1_raw=top1_raw,
         candidates=[Candidate(text=c["text"], score=c["score"]) for c in candidates],
+        gate_p_error=round(p_error, 4),
     )

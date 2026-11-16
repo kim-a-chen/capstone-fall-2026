@@ -216,3 +216,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Model weights and checkpoints
+models/checkpoint-*/
+checkpoint-*/
+*.safetensors
+*.pt
+*.pth
+*.joblib
+
+# Datasets
+data/*
+!data/README.md
+
+

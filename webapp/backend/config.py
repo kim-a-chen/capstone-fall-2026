@@ -2,17 +2,20 @@
 Central configuration for the backend.
 All PLACEHOLDER values are marked — replace them once calibrated from EDA.
 """
+import sys
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Model paths
-# ---------------------------------------------------------------------------
-# Base LLM that the LoRA adapter was trained on top of (Cell 22 / Cell 23)
-BASE_MODEL_ID = "meta-llama/Llama-3.2-1B-Instruct"
+# Repo root directory
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
-# Path to the trained LoRA adapter checkpoint (Cell 23: checkpoint-1800 on Drive)
-# Update this to wherever you've downloaded / mounted the checkpoint locally.
-ADAPTER_PATH = "/content/drive/MyDrive/dysarthria-rewrite-engine-1B/checkpoint-1800"
+# Path to the trained LoRA adapter checkpoint
+ADAPTER_PATH = str(REPO_ROOT / "models" / "checkpoint-1946")
+
+# Path to trained gate model
+GATE_MODEL_PATH = REPO_ROOT / "models" / "boosted_meaning_error_published.joblib"
 
 # Whisper model size.  "base" is fast; swap to "medium" / "large-v3" for accuracy.
 WHISPER_MODEL_SIZE = "base"

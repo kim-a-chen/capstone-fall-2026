@@ -17,6 +17,7 @@ from schemas import Candidate, TranscribeResponse
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asr.load_model()
+    abstention.load_model()
     rewriter.load_model()
     yield
     # nothing to teardown
@@ -76,8 +77,8 @@ async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
 
     top1_raw = candidates[0]["text"] if candidates else ""
 
-    # --- Step 2: Abstention classifier ----------------------------------
-    decision = abstention.classify(candidates)
+    # --- Step 2: Gating / Abstention classifier ------------------------
+    decision, p_error = abstention.get_decision_and_score(candidates)
 
     # --- Step 3: Route to final transcript ------------------------------
     if decision == "pass":
@@ -86,6 +87,7 @@ async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
             transcript=top1_raw,
             top1_raw=top1_raw,
             candidates=[Candidate(text=c["text"], score=c["score"]) for c in candidates],
+            gate_p_error=round(p_error, 4),
         )
 
     if decision == "abstain":
@@ -94,6 +96,7 @@ async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
             transcript=None,
             top1_raw=top1_raw,
             candidates=[Candidate(text=c["text"], score=c["score"]) for c in candidates],
+            gate_p_error=round(p_error, 4),
         )
 
     # decision == "correct"
@@ -109,4 +112,5 @@ async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
         transcript=corrected,
         top1_raw=top1_raw,
         candidates=[Candidate(text=c["text"], score=c["score"]) for c in candidates],
+        gate_p_error=round(p_error, 4),
     )

@@ -409,9 +409,12 @@ def score_completions(model, tok, prompts: Sequence[str], completions: Sequence[
         ids, mask = ids.to(model.device), mask.to(model.device)
         with torch.no_grad():
             logits = model(input_ids=ids, attention_mask=mask).logits
-        lp = torch.log_softmax(logits[:, :-1].float(), dim=-1).gather(2, ids[:, 1:].unsqueeze(-1)).squeeze(-1)
+        # The log-softmax over the vocabulary is taken for the completion's positions only, one pair at a time: over
+        # the whole padded batch in float32 it is batch x width x vocabulary, several GB for Qwen's 152k entries.
         for i, (a, b) in enumerate(spans):
-            out.append([round(x, 4) for x in lp[i, a - 1 : b - 1].tolist()])
+            lp = torch.log_softmax(logits[i, a - 1 : b - 1].float(), dim=-1).gather(1, ids[i, a:b].unsqueeze(-1)).squeeze(-1)
+            out.append([round(x, 4) for x in lp.tolist()])
+        del logits
     return out
 
 

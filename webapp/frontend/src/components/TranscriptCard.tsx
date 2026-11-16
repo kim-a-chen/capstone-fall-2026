@@ -86,7 +86,7 @@ export function TranscriptCard({ result, onReset }: Props) {
       )}
 
       {/* Expandable Debug & Top-N Candidates Inspection */}
-      <details className="group border-t border-gray-100 pt-3">
+      <details open className="group border-t border-gray-100 pt-3">
         <summary className="flex cursor-pointer items-center justify-between text-xs font-semibold uppercase tracking-wider text-gray-400 hover:text-gray-600">
           <span>Pipeline Details &amp; Top-{candidates?.length ?? 0} Candidates</span>
           <span className="transition-transform group-open:rotate-180">▾</span>

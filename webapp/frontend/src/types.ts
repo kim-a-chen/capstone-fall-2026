@@ -14,4 +14,7 @@ export interface TranscribeResponse {
   transcript: string | null;
   top1_raw: string;
   candidates: Candidate[];
+  gate_p_error?: number;
+  gate_decision?: string;
+  processing_time_ms?: number;
 }

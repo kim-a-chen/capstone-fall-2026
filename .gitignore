@@ -229,4 +229,8 @@ checkpoint-*/
 data/*
 !data/README.md
 
+# Build caches
+*.tsbuildinfo
+
+
 

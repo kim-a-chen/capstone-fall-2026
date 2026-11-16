@@ -12,7 +12,7 @@ Falls back to baseline heuristic thresholds if the Gate model artifact is not lo
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 import pandas as pd
 
@@ -25,7 +25,7 @@ _gate: Optional[Gate] = None
 
 
 def load_model(path: Path | str | None = None) -> None:
-    """Load the trained Gate model into memory once at startup."""
+    """Load the trained Gate model and pre-warm spaCy into memory once at startup."""
     global _gate
     model_path = Path(path or config.GATE_MODEL_PATH)
     if not model_path.exists():
@@ -43,28 +43,32 @@ def load_model(path: Path | str | None = None) -> None:
         f"min_words={meta.get('min_words', 4)}"
     )
 
+    # Pre-warm spaCy POS tagger & featurizer so first audio request has 0 cold-start delay
+    try:
+        warmup_df = pd.DataFrame([{"hyps": ["turn on lights", "turn off lights"], "scores": [-0.2, -0.6]}])
+        _gate.score(warmup_df)
+        print("[Gate] spaCy & featurizer pre-warmed successfully.")
+    except Exception as exc:
+        print(f"[Gate] Warmup note: {exc}")
 
-def get_decision_and_score(candidates: list[dict]) -> tuple[Decision, float]:
+
+def get_decision_and_features(
+    candidates: list[dict],
+) -> tuple[Decision, float, dict[str, Any]]:
     """
-    Classify an utterance using the Gate and return both the decision and error probability.
-
-    Parameters
-    ----------
-    candidates : list[dict]
-        N-best list from asr.transcribe(), sorted best-first.
-        Each dict has at least 'text' and 'score' (avg log-prob).
+    Classify an utterance using the Gate and return decision, error probability, and feature dictionary.
 
     Returns
     -------
-    tuple[Decision, float]
-        (decision, p_meaning_error)
+    tuple[Decision, float, dict[str, Any]]
+        (decision, p_meaning_error, features_dict)
     """
     global _gate
 
     if not candidates:
-        return "abstain", 1.0
+        return "abstain", 1.0, {}
 
-    # Lazy-load if not already initialized
+    # Lazy-load if not initialized
     if _gate is None and config.GATE_MODEL_PATH.exists():
         try:
             load_model()
@@ -73,20 +77,23 @@ def get_decision_and_score(candidates: list[dict]) -> tuple[Decision, float]:
 
     if _gate is not None:
         try:
+            from capstone.features import featurize
             df = pd.DataFrame([{
                 "hyps": [c["text"] for c in candidates],
                 "scores": [c["score"] for c in candidates],
             }])
-            p_error = float(_gate.score(df)[0])
+            feats_df = featurize(df, _gate.columns)
+            p_error = float(_gate.model.predict_proba(feats_df)[:, 1][0])
             decision = str(_gate.decide(df)[0])
-            return decision, p_error  # type: ignore[return-value]
+            feat_dict = {col: round(float(feats_df[col].iloc[0]), 3) for col in feats_df.columns}
+            return decision, p_error, feat_dict  # type: ignore[return-value]
         except Exception as exc:
-            print(f"[Gate] Evaluation failed: {exc} — using fallback heuristic.")
+            print(f"[Gate] Evaluation error: {exc} — using fallback heuristic.")
 
-    # Fallback heuristic if gate model unavailable or error occurs
+    # Fallback heuristic if gate model unavailable
     top1_score = candidates[0]["score"]
     if top1_score >= config.PASS_LOG_PROB_THRESHOLD:
-        return "pass", 0.0
+        return "pass", 0.0, {"top1_score": round(top1_score, 3)}
 
     score_gap = (
         candidates[0]["score"] - candidates[1]["score"]
@@ -97,14 +104,18 @@ def get_decision_and_score(candidates: list[dict]) -> tuple[Decision, float]:
         top1_score < config.ABSTAIN_LOG_PROB_THRESHOLD
         or score_gap < config.ABSTAIN_SCORE_GAP_THRESHOLD
     ):
-        return "abstain", 1.0
+        return "abstain", 1.0, {"top1_score": round(top1_score, 3), "score_gap": round(score_gap, 3)}
 
-    return "correct", 0.6
+    return "correct", 0.6, {"top1_score": round(top1_score, 3), "score_gap": round(score_gap, 3)}
+
+
+def get_decision_and_score(candidates: list[dict]) -> tuple[Decision, float]:
+    """Classify an utterance and return (decision, p_meaning_error)."""
+    dec, p, _ = get_decision_and_features(candidates)
+    return dec, p
 
 
 def classify(candidates: list[dict]) -> Decision:
-    """
-    Classify an utterance into one of three pipeline decisions: 'pass', 'correct', or 'abstain'.
-    """
-    decision, _ = get_decision_and_score(candidates)
-    return decision
+    """Classify an utterance into 'pass', 'correct', or 'abstain'."""
+    dec, _, _ = get_decision_and_features(candidates)
+    return dec

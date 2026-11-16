@@ -33,3 +33,5 @@ class TranscribeResponse(BaseModel):
     top1_raw: str
     candidates: list[Candidate]
     gate_p_error: Optional[float] = None
+    gate_decision: Optional[str] = None
+    processing_time_ms: Optional[float] = None

@@ -328,6 +328,13 @@ def train(examples: pd.DataFrame, eval_examples: pd.DataFrame | None, model_id: 
     trainer = SFTTrainer(model=model, args=cfg, train_dataset=to_ds(examples),
                          eval_dataset=to_ds(eval_examples) if eval_examples is not None else None,
                          processing_class=tok, peft_config=peft_config)
+    if load_in_4bit and cfg.fp16:
+        # On a quantized base, trl casts the adapter weights to bfloat16 (the QLoRA paper's choice) whatever the
+        # card. The fp16 gradient scaler cannot unscale bfloat16 gradients, so on a card without native bf16 the
+        # adapter weights go back to float32: the usual mixed-precision master weights, computed in fp16 under autocast.
+        for p in trainer.model.parameters():
+            if p.requires_grad and p.dtype == torch.bfloat16:
+                p.data = p.data.float()
     trainer.train()
     trainer.save_model(str(out_dir / "final"))
     history = [{k: v for k, v in rec.items() if isinstance(v, (int, float))} for rec in trainer.state.log_history]

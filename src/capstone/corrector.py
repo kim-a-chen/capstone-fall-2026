@@ -521,14 +521,31 @@ def generate_for_rows(checkpoint: Path | str, rows: pd.DataFrame, max_new_tokens
         raise ValueError(f"mode must be one of {MODES}")
     info = resolve_run(checkpoint, model_id, prompt, chat_template)
     tok, model = load_model(info["model"], adapter=info["adapter"], load_in_4bit=info["load_in_4bit"])
-    ex = build_examples(rows, info["prompt"])
-    if max_new_tokens is None:
-        max_new_tokens = info["max_new_tokens"] or max_new_tokens_for(tok, ex["completion"])
-    prompts = format_prompts(tok, ex["prompt"].tolist(), info["chat_template"])
-    if mode == "generate":
-        return generate(model, tok, prompts, max_new_tokens, batch_size)
-    cands = candidate_texts(rows)
-    if mode == "rerank_all":
-        gen, _ = generate(model, tok, prompts, max_new_tokens, batch_size)
-        cands = [cs + [g] if g not in cs else cs for cs, g in zip(cands, gen)]
-    return rerank(model, tok, prompts, cands, batch_size)
+    try:
+        ex = build_examples(rows, info["prompt"])
+        if max_new_tokens is None:
+            max_new_tokens = info["max_new_tokens"] or max_new_tokens_for(tok, ex["completion"])
+        prompts = format_prompts(tok, ex["prompt"].tolist(), info["chat_template"])
+        if mode == "generate":
+            return generate(model, tok, prompts, max_new_tokens, batch_size)
+        cands = candidate_texts(rows)
+        if mode == "rerank_all":
+            gen, _ = generate(model, tok, prompts, max_new_tokens, batch_size)
+            cands = [cs + [g] if g not in cs else cs for cs, g in zip(cands, gen)]
+        return rerank(model, tok, prompts, cands, batch_size)
+    finally:
+        # Selection calls this once per checkpoint in one process: the model must leave the GPU before the next one
+        # loads, or two copies share the card (two 3B in fp16 happened to fit 16 GB; one 7B in 4-bit plus another did not).
+        release_model(model)
+
+
+def release_model(model) -> None:
+    """Drop a model's GPU memory: delete it, collect, and return the cached blocks to the device."""
+    import gc
+
+    import torch
+
+    del model
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()

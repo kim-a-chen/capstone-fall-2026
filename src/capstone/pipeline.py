@@ -42,11 +42,11 @@ FINAL_GATE = "boosted_meaning_error"   # results/gate/final.json; trained by scr
 
 
 def load_gate(protocol: str, tag: str = FINAL_GATE, model_dir: Path | str = MODELS_DIR) -> Gate:
-    """The gate trained under ``protocol`` (the README's setup step trains both). The two share one training set,
+    """The gate trained under ``protocol`` (the demo trains the published one). The two share one training set,
     so their scores agree; they differ in the abstain threshold chosen on each protocol's dev rows."""
     path = Path(model_dir) / f"{tag}_{protocol}.joblib"
     if not path.exists():
-        raise FileNotFoundError(f"{path} not found: train it with scripts/train_gate.py (README, Setup, step 5)")
+        raise FileNotFoundError(f"{path} not found: scripts/setup_demo.py trains it (README.md)")
     return Gate.load(path)
 
 
@@ -62,6 +62,27 @@ def delivered(rows: pd.DataFrame, outputs: Sequence[str], p: np.ndarray, route: 
     d["out_length_rule"] = out.where(long_enough, top1)
     d["out_routed"] = out.where(long_enough & (d["p"] >= route), top1)
     return d
+
+
+STATES = ("confident", "uncertain", "not_sure")
+
+
+def listener_state(p: float, n_words: int, *, abstain: float, flag: float, route: float, min_words: int = 4) -> tuple[str, bool]:
+    """What the listener is told about one transcript, and whether the corrector's answer is the one delivered.
+
+    ``not_sure``   the gate's score reaches ``abstain``: nothing is delivered
+    ``uncertain``  it reaches ``flag`` (the gate's own 0.5: more likely wrong than right): delivered with the words
+                   in doubt marked
+    ``confident``  otherwise
+
+    The corrector's answer is delivered where the transcript is not held back, the score reaches ``route`` and the
+    top transcript has at least ``min_words`` words (the routed setting of :func:`delivered`). ``route`` is a
+    pipeline parameter and can sit below ``flag``: on SAP-Hypo5 lists it is 0.1, so most confident transcripts
+    have also been through the corrector. An empty answer from the corrector is an abstention; the caller turns
+    that into ``not_sure``."""
+    if p >= abstain:
+        return "not_sure", False
+    return ("uncertain" if p >= flag else "confident"), bool(p >= route and n_words >= min_words)
 
 
 def standin_outputs(rows: pd.DataFrame, kind: str) -> list[str]:

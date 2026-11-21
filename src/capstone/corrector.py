@@ -213,10 +213,11 @@ def device() -> str:
 
 
 def load_model(model_id: str, adapter: Path | str | None = None, dev: str | None = None, trainable: bool = False,
-               load_in_4bit: bool = False):
+               load_in_4bit: bool = False, half: bool = False):
     """Tokenizer and model on the available device, with a saved LoRA adapter grafted on when given. Half precision
     on CUDA (bfloat16 where the card has it natively, else float16), full precision elsewhere. ``load_in_4bit`` quantizes the base weights with
-    bitsandbytes (CUDA only; ``uv sync --extra gpu``), which is how a 7B model fits a 24 GB card with LoRA."""
+    bitsandbytes (CUDA only; ``uv sync --extra gpu``), which is how a 7B model fits a 24 GB card with LoRA.
+    ``half`` asks for float16 on Apple's GPU too (inference only): half the memory of the default there."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -224,6 +225,8 @@ def load_model(model_id: str, adapter: Path | str | None = None, dev: str | None
     # Native bf16 only (compute capability 8 and up): with its default, torch reports emulated bf16 on a T4, which
     # runs but is slow. Cards without it get fp16.
     dtype = (torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16) if dev == "cuda" else torch.float32
+    if half and dev == "mps":
+        dtype = torch.float16
     tok = AutoTokenizer.from_pretrained(model_id)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -512,6 +515,24 @@ def resolve_run(checkpoint: Path | str, model_id: str | None = None, prompt: str
             "load_in_4bit": info.get("load_in_4bit", False), "max_new_tokens": info.get("max_new_tokens"), "adapter": checkpoint}
 
 
+def run_rows(model, tok, rows: pd.DataFrame, prompt: str, chat_template: bool, mode: str, max_new_tokens: int,
+             batch_size: int = 16) -> tuple[list[str], list[list[float]]]:
+    """One output per row from a model that is already loaded, in ``mode``. Reads ``hyps`` (and ``scores`` where
+    the prompt shows them), never ``ref``, so a service can keep the model in memory and call this per request."""
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    render = PROMPTS[prompt]
+    scores = rows["scores"] if "scores" in rows else [None] * len(rows)
+    prompts = format_prompts(tok, [render(h, s) for h, s in zip(rows["hyps"], scores)], chat_template)
+    if mode == "generate":
+        return generate(model, tok, prompts, max_new_tokens, batch_size)
+    cands = candidate_texts(rows)
+    if mode == "rerank_all":
+        gen, _ = generate(model, tok, prompts, max_new_tokens, batch_size)
+        cands = [cs + [g] if g not in cs else cs for cs, g in zip(cands, gen)]
+    return rerank(model, tok, prompts, cands, batch_size)
+
+
 def generate_for_rows(checkpoint: Path | str, rows: pd.DataFrame, max_new_tokens: int | None = None, batch_size: int = 16,
                       model_id: str | None = None, prompt: str | None = None, mode: str = "generate",
                       chat_template: bool | None = None) -> tuple[list[str], list[list[float]]]:
@@ -522,17 +543,9 @@ def generate_for_rows(checkpoint: Path | str, rows: pd.DataFrame, max_new_tokens
     info = resolve_run(checkpoint, model_id, prompt, chat_template)
     tok, model = load_model(info["model"], adapter=info["adapter"], load_in_4bit=info["load_in_4bit"])
     try:
-        ex = build_examples(rows, info["prompt"])
         if max_new_tokens is None:
-            max_new_tokens = info["max_new_tokens"] or max_new_tokens_for(tok, ex["completion"])
-        prompts = format_prompts(tok, ex["prompt"].tolist(), info["chat_template"])
-        if mode == "generate":
-            return generate(model, tok, prompts, max_new_tokens, batch_size)
-        cands = candidate_texts(rows)
-        if mode == "rerank_all":
-            gen, _ = generate(model, tok, prompts, max_new_tokens, batch_size)
-            cands = [cs + [g] if g not in cs else cs for cs, g in zip(cands, gen)]
-        return rerank(model, tok, prompts, cands, batch_size)
+            max_new_tokens = info["max_new_tokens"] or max_new_tokens_for(tok, build_examples(rows, info["prompt"])["completion"])
+        return run_rows(model, tok, rows, info["prompt"], info["chat_template"], mode, max_new_tokens, batch_size)
     finally:
         # Selection calls this once per checkpoint in one process: the model must leave the GPU before the next one
         # loads, or two copies share the card (two 3B in fp16 happened to fit 16 GB; one 7B in 4-bit plus another did not).

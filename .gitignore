@@ -224,5 +224,8 @@ data/*
 # macOS
 .DS_Store
 
-# Trained models: rebuilt by scripts/train_gate.py; the scores they produce are committed under results/gate/scores/
+# The gate: trained by scripts/setup_demo.py
 models/
+
+# The demo's frontend packages: installed by `npm install` in webapp/frontend
+node_modules/

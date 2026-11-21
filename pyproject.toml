@@ -1,36 +1,30 @@
 [project]
 name = "capstone-fall-2026"
 version = "0.1.0"
-description = "Berkeley MIDS DATASCI 210 capstone: a correction layer over open-weights ASR for dysarthric speech"
+description = "Demo of a correction layer over open-weights speech recognition for dysarthric speech (Berkeley MIDS DATASCI 210 capstone)"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    # data access
-    "huggingface_hub>=1.0",   # `hf download` for SAP-Hypo5 and HyPoradise-v0
-    "soundfile>=0.13",        # reading TORGO wav files
-    # analysis
+    # data
+    "huggingface_hub>=1.0",    # SAP-Hypo5, the recognisers, the corrector and its adapter are downloaded from the Hub
+    "soundfile>=0.13",         # reading audio
     "numpy>=2.0",
     "pandas>=2.2",
+    # the gate and the meaning-error measure
     "scikit-learn>=1.5",
-    "jiwer>=3.0",             # word error rate and alignments
-    "spacy>=3.8",             # part-of-speech tags for the meaning-error measure and list-shape features
-    "en-core-web-sm",         # spaCy's small English model, pinned below
-    # plotting and notebooks
-    "matplotlib>=3.9",
-    "seaborn>=0.13",
-    "jupyter>=1.1",
-    "ipykernel>=6.29",
+    "jiwer>=3.0",              # word alignments
+    "spacy>=3.8",              # part-of-speech tags
+    "en-core-web-sm",          # spaCy's small English model, pinned below
+    # the corrector
     "torch>=2.4",
     "transformers>=4.45",
     "peft>=0.13",
-    "trl>=0.12",
-    "datasets>=3.0",
     "accelerate>=1.0",
-]
-
-[project.optional-dependencies]
-gpu = [
-    "bitsandbytes>=0.44",
+    # the recogniser and the web backend
+    "faster-whisper>=1.1",     # Whisper through CTranslate2, for decoding audio into candidate lists
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9", # uploaded audio
 ]
 
 [tool.uv.sources]

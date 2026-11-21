@@ -85,6 +85,21 @@ def nbest_features(hyps: Sequence[str], scores: Sequence[float] | None) -> dict[
     return feats
 
 
+def disputed_counts(text: str, others: Sequence[str]) -> np.ndarray:
+    """For each word of ``text``, how many of ``others`` disagree with it at the aligned position (a substitution
+    or a deletion there; an insertion between two words disputes neither). All texts normalized. This is the
+    count behind ``share_dis_words``, and what a display marks as the words in doubt."""
+    words = text.split()
+    disputed = np.zeros(len(words))
+    for other in others:
+        if not other or not words:
+            continue
+        for ch in jiwer.process_words(text, other).alignments[0]:
+            if ch.type != "equal":
+                disputed[ch.ref_start_idx : ch.ref_end_idx] += 1
+    return disputed
+
+
 def list_shape_features(hyps: Sequence[str], top1_pos: Sequence[str]) -> dict[str, float]:
     """The ``LIST_SHAPE_FEATURES`` of one list: where and how much the distinct hypotheses disagree.
 
@@ -104,13 +119,7 @@ def list_shape_features(hyps: Sequence[str], top1_pos: Sequence[str]) -> dict[st
     feats: dict[str, float] = {"len_range": max(lens) - min(lens)}
     pairs = [jiwer.cer(a, b) for a, b in combinations(uniq, 2) if a]
     feats["mean_pair_cer"] = float(np.mean(pairs)) if pairs else 0.0
-    disputed = np.zeros(len(top1))
-    for other in uniq[1:]:
-        if not other or not top1:
-            continue
-        for ch in jiwer.process_words(hyps[0], other).alignments[0]:
-            if ch.type != "equal":
-                disputed[ch.ref_start_idx : ch.ref_end_idx] += 1
+    disputed = disputed_counts(hyps[0], uniq[1:])
     content = np.array([p in _CONTENT_POS for p in top1_pos[: len(top1)]], dtype=bool)
     feats["share_dis_words"] = float((disputed > 0).mean()) if len(top1) else 0.0
     feats["n_dis_content"] = int(((disputed > 0) & content).sum()) if len(top1) else 0

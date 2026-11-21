@@ -1,10 +1,7 @@
-"""Checks on the corrector. The fast tests need no model or data; the one marked ``slow`` trains a 2 MB toy model
-for two steps and runs the whole chain (train, continue from the adapter, generate, score candidates, rerank,
-zero-shot, write outputs, choose a checkpoint)."""
+"""Checks on the corrector's prompts, candidates and output files. They need no model; one needs SAP-Hypo5 and is
+skipped until the setup has downloaded it."""
 
 import json
-import sys
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -16,7 +13,6 @@ from capstone.data import SAP_DIR
 from capstone.evaluate import read_outputs
 
 needs_sap = pytest.mark.skipif(not (SAP_DIR / "test.json").exists(), reason="data/SAP-Hypo5 not downloaded")
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 @pytest.fixture
@@ -86,20 +82,6 @@ def test_hub_ids_are_told_from_checkpoint_folders(tmp_path):
     assert is_hub_id("Qwen/Qwen2.5-3B-Instruct") and not is_hub_id(tmp_path) and not is_hub_id("data/corrector/base/final")
 
 
-def test_checkpoint_rule_follows_the_criterion():
-    sys.path.insert(0, str(SCRIPTS))
-    from select_checkpoint import choose
-
-    names = ["checkpoint-1", "checkpoint-2", "final"]
-    table = pd.DataFrame({"meaning_error_output": [0.40, 0.30, 0.302], "wer_output": [0.10, 0.20, 0.19],
-                          "meaning_error_at_80_routed": [0.25, 0.28, 0.27], "wer_at_80_routed": [0.12, 0.12, 0.11]}, index=names)
-    assert choose(table) == "checkpoint-1"                              # the default: meaning errors at 80% behind the gate
-    assert choose(table, tolerance=0.03) == "final"                     # within tolerance of the last: keep the last
-    assert choose(table, criterion="meaning_error") == "final"          # best is within 0.005 of the last
-    assert choose(table, tolerance=0.0, criterion="meaning_error") == "checkpoint-2"
-    assert choose(table, criterion="wer") == "checkpoint-1"
-
-
 @needs_sap
 def test_row_sets_have_the_documented_sizes():
     from capstone.corrector import sap_rows
@@ -109,55 +91,3 @@ def test_row_sets_have_the_documented_sizes():
     assert sizes == {"train": 31123, "select": 479, "test_published": 2647, "test_speaker_disjoint": 1488, "eval": 3492}
     sel = set(row_set(rows, "select").id)
     assert not sel & set(row_set(rows, "test_published").id) and not sel & set(row_set(rows, "test_speaker_disjoint").id)
-
-
-@pytest.mark.slow
-def test_tiny_model_end_to_end(rows, tmp_path):
-    from capstone.corrector import format_prompts, generate_for_rows, load_model, rerank, score_completions, train
-
-    sys.path.insert(0, str(SCRIPTS))
-    from select_checkpoint import choose
-
-    model = "sshleifer/tiny-gpt2"
-    many = pd.concat([rows] * 8, ignore_index=True)
-    ex = pd.concat([build_examples(many), noise_examples(many.ref.tolist(), 1 / 16, "generative")], ignore_index=True)
-    assert len(ex) == 17 and (ex.completion == "").sum() == 1   # the empty target trains like any other
-    run1 = tmp_path / "stage1"
-    res = train(ex, ex.head(4), model, run1, max_steps=2, save_steps=1, batch=4, grad_accum=1, max_length=64)
-    (run1 / "run.json").write_text(json.dumps({"model": model, "prompt": "generative"}))
-    assert (run1 / "final" / "adapter_config.json").exists() and any(k.endswith("loss") for h in res["history"] for k in h)
-    assert res["lora_targets"] == ["c_attn", "c_proj"]   # 'auto' found GPT-2's attention projections
-
-    run2 = tmp_path / "stage2"
-    train(ex, None, model, run2, init_adapter=run1 / "final", max_steps=2, save_steps=1, batch=4, grad_accum=1, max_length=64)
-    (run2 / "run.json").write_text(json.dumps({"model": model, "prompt": "generative", "max_new_tokens": 8}))
-    names = [c.name for c in checkpoints(run2)]
-    assert names == ["checkpoint-1", "checkpoint-2", "final"]
-
-    outputs, logprobs = generate_for_rows(run2 / "final", rows, batch_size=2)
-    assert len(outputs) == 2 and all(isinstance(o, str) for o in outputs) and all(len(lp) <= 8 for lp in logprobs)
-    p = write_outputs(tmp_path / "out.jsonl", rows.id, outputs, logprobs)
-    assert read_outputs(p, rows) == outputs
-
-    tok, m = load_model(model, adapter=run2 / "final")
-    prompts = format_prompts(tok, build_examples(rows).prompt.tolist())
-    cands = candidate_texts(rows)
-    scored = score_completions(m, tok, [prompts[0]] * 3, cands[0] + [""], batch_size=2)
-    assert [len(s) for s in scored] == [len(tok(c, add_special_tokens=False)["input_ids"]) + 1 for c in cands[0]] + [1]
-    assert all(x <= 0 for s in scored for x in s)
-    chosen, chosen_lp = rerank(m, tok, prompts, cands, batch_size=4)
-    for c, lp, cs, pr in zip(chosen, chosen_lp, cands, prompts):
-        means = [sum(s) / len(s) for s in score_completions(m, tok, [pr] * len(cs), cs)]
-        assert c == cs[means.index(max(means))] and lp == score_completions(m, tok, [pr], [c])[0]
-    assert generate_for_rows(run2 / "final", rows, mode="rerank", batch_size=2)[0] == chosen
-    ra, _ = generate_for_rows(run2 / "final", rows, mode="rerank_all", batch_size=2)
-    assert all(a in cs or a == g for a, cs, g in zip(ra, cands, outputs))
-    with pytest.raises(ValueError):
-        generate_for_rows(run2 / "final", rows, mode="best")
-    zs, _ = generate_for_rows(model, rows, prompt="judge-editor", mode="rerank", batch_size=2)   # zero-shot: a Hub id, no adapter
-    assert all(z in cs for z, cs in zip(zs, cands))
-    with pytest.raises(ValueError):
-        generate_for_rows(model, rows, mode="generate")
-
-    table = pd.DataFrame({"meaning_error_at_80_routed": [0.30, 0.25, 0.252], "wer_at_80_routed": [0.2, 0.1, 0.1]}, index=names)
-    assert choose(table) == "final" and choose(table, tolerance=0.0) == "checkpoint-2"

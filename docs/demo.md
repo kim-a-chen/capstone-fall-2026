@@ -28,7 +28,7 @@ in `src/capstone/demo.py`, and the list from audio in `src/capstone/asr.py`.
 |---|---|---|
 | Confident | the estimate is under 0.5 | the transcript |
 | Uncertain | 0.5 or more | the transcript with the words in doubt marked: the words some other candidate disagrees with |
-| Not sure | it reaches the gate's abstain threshold (0.816) | no transcript; the listener is told the system is not sure |
+| Not sure | it reaches the gate's abstain threshold (0.764) | no transcript; the listener is told the system is not sure |
 
 Separately, an utterance of four or more words whose estimate reaches the route threshold goes to the corrector,
 and the corrector's answer is what is delivered; when it differs from the recogniser's transcript the card says
@@ -59,15 +59,15 @@ commands, so they read as one setting.
 |---|---|
 | The gate passes it | An oven instruction the recogniser has right. One distinct candidate, a low estimate: delivered as it is. |
 | The gate sends it to the corrector | A request to read a well-known novel, with two words of the title misheard. The corrector picks the second candidate, which is what was said. |
-| Sent to the corrector, still unsure | A request to remember a four-digit number, with one word misheard. The corrector picks the second candidate, which is what was said; the gate's estimate is over 50%, so it is delivered as uncertain with the disputed words marked. |
-| The gate holds it back | A wake-up request said twice. Five candidates that agree on little, an estimate of 98%: nothing is delivered. |
+| Sent to the corrector, still unsure | A short request for help, with the last words misheard. The corrector picks the second candidate, which is what was said; the gate's estimate is over 50%, so it is delivered as uncertain with the disputed words marked. |
+| The gate holds it back | A wake-up request said twice. Five candidates that agree on little, an estimate of 97%: nothing is delivered. |
 
-**From audio: four clips**, all from the two women in scope.
+**From audio: four clips**, all from one of the two women in scope.
 
 | Clip | What happens on the released recogniser |
 |---|---|
 | 1 | A sentence the recogniser has right: delivered as it is. |
-| 2, the lead clip | A mild speaker. The recogniser alone gives a fluent sentence with one wrong word; the corrector picks the candidate that is what was said. The same happens on the SAP-tuned recogniser, so this is the clip to run both ways. |
+| 2, the lead clip | The released recogniser mishears the first words of the sentence; the corrector picks the candidate that is what was said, and it is delivered as uncertain with the doubtful words marked. The SAP-tuned recogniser has the sentence right and it is delivered as it is, so this is the clip to run both ways. |
 | 3 | The recogniser gives a fluent sentence that ends differently from what was said. The corrector keeps it; it is delivered as uncertain with the doubtful words marked: the layer could not repair it, and says where not to trust it. |
 | 4 | The recogniser gives a fluent, plausible sentence that is not what was said: held back. |
 
@@ -76,7 +76,7 @@ The larger setups add to these (README, "Four setups"). After `setup_demo.py --r
 `data/demo/sap_showcase_candidates.json` lists other utterances of each kind. After `setup_demo.py --torgo` the
 audio part has more clips, two per outcome, among them meaning errors the layer delivers as confident, and
 `data/demo/lead_clip_shortlist.json` lists other possible lead clips. In every setup the audio part also takes a
-recording you upload ("Try another recording"). Utterances delivered as uncertain with no word marked are left out of what can be drawn (16 of the 2,647
+recording you upload ("Try another recording"). Utterances delivered as uncertain with no word marked are left out of what can be drawn (14 of the 2,647
 test utterances): the other candidates only add words, so there is nothing on screen to point at.
 
 ## Presenting it
@@ -100,8 +100,8 @@ possible: the SAP recordings are not distributed with the benchmark.)
    speakers are new. Then switch to "Off the shelf" and transcribe the same clip: now the recogniser is new too.
 2. The other clips on "Off the shelf". Clips are numbered and not labelled, so the outcome is not given away.
 
-What was measured on TORGO, for the slide that follows: the gate still ranks wrong transcripts (AUROC 0.83 on the
-SAP-tuned recogniser's lists and 0.81 on the released one's); the corrector applied to everything adds meaning
+What was measured on TORGO, for the slide that follows: the gate still ranks wrong transcripts (AUROC 0.87 on the
+SAP-tuned recogniser's lists and 0.85 on the released one's); the corrector applied to everything adds meaning
 errors on the SAP-tuned lists and is neutral on the released recogniser's; gate and corrector together are neutral
 on both, which is the route rule doing its work. On these speakers the SAP-tuned recogniser is no better than the
 released one (WER 12.8 against 12.4).

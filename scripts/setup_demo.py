@@ -72,17 +72,17 @@ CORRECTOR_MODE = "rerank_all"
 SHOWCASE = {
     "pass": "79dc1110-bef7-414c-24af-08dcbcb70931_636_8607.wav",
     "correct": "e28286b0-a156-459a-b2f2-08db6e8bdba4_576_1866.wav",
-    "correct_unsure": "93bbf306-cb27-4be5-e7ff-08dbe60d97fb_574_3250.wav",
+    "correct_unsure": "1628ada6-3321-4052-22b4-08dc56b55882_99_6303.wav",
     "hold_back": "fb9c683c-41a5-486c-ae6a-08dc945c48db_648_6549.wav",
 }
 SHOWCASE_LABELS = {"pass": "The gate passes it", "correct": "The gate sends it to the corrector",
                    "correct_unsure": "Sent to the corrector, still unsure", "hold_back": "The gate holds it back"}
 # The TORGO clips the audio part is presented with, in order: delivered as it is; a fluent wrong sentence the
-# corrector repairs (the lead clip: a mild speaker, and the same happens on both recognisers); a wrong sentence
+# corrector repairs (the lead clip: the SAP-tuned recogniser has it right, the released one does not); a wrong sentence
 # delivered as uncertain with the doubtful words marked; a fluent wrong sentence held back. All from the two women
 # in scope, so the quick setup needs one archive.
-TORGO_CLIPS = ("F03_Session1_0150", "F04_Session2_0120", "F03_Session3_0122", "F03_Session3_0105")
-TORGO_LEAD = "F04_Session2_0120"
+TORGO_CLIPS = ("F03_Session1_0150", "F03_Session3_0041", "F03_Session3_0122", "F03_Session3_0105")
+TORGO_LEAD = "F03_Session3_0041"
 SAP_ROUTE = 0.1      # the route threshold chosen for SAP-Hypo5 lists
 TORGO_ROUTE = 0.5    # the gate's own: the setting the transfer result was read at
 RECOGNISERS = ("plain", "sap_tuned")
@@ -108,8 +108,8 @@ def fetch_sap() -> None:
 def train_gate() -> None:
     if (MODELS_DIR / f"{FINAL_GATE}_published.joblib").exists():
         return print("already here")
-    subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "train_gate.py"), "--protocol", "published", "--model", "boosted",
-                    "--features", "nbest+shape", "--label", "meaning_error", "--bootstrap", "100",
+    subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "train_gate.py"), "--protocol", "published",
+                    "--label", "meaning_error", "--bootstrap", "100",
                     "--out-dir", str(WORK_DIR / "gate")], check=True)
 
 
@@ -299,7 +299,7 @@ def build_replay(d: pd.DataFrame, full: bool, seed: int) -> None:
     if full:
         r = tally(d, 0.8)["rate"]
         print("meaning errors among the 80% delivered: " + ", ".join(f"{k} {v:.3f}" for k, v in r.items())
-              + "\n  (the reported result: recogniser_alone 0.442, own_score 0.351, gate 0.316, layer 0.273)")
+              + "\n  (the reported result: recogniser_alone 0.442, own_score 0.351, gate 0.321, layer 0.273)")
     is_role = {"pass": (d["state"] == "confident") & ~d["sent"], "correct": d["sent"] & (d["state"] == "confident"),
                "correct_unsure": d["sent"] & (d["state"] == "uncertain"), "hold_back": d["state"] == "not_sure"}
     by_id = dict(zip(d["id"], d.index))

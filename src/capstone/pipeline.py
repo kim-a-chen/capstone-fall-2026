@@ -38,7 +38,7 @@ from .metrics import normalize
 SETTINGS = ("top1", "everything", "length_rule", "routed")
 FLAGS = ("meaning_error", "meaning_error_fluent", "silent_meaning_error")
 MODELS_DIR = REPO_ROOT / "models"
-FINAL_GATE = "boosted_meaning_error"   # results/gate/final.json; trained by scripts/train_gate.py, not committed
+FINAL_GATE = "simple_meaning_error"   # results/gate/final.json; trained by scripts/train_gate.py, not committed
 
 
 def load_gate(protocol: str, tag: str = FINAL_GATE, model_dir: Path | str = MODELS_DIR) -> Gate:

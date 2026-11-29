@@ -9,14 +9,17 @@ A corrector run is one output per evaluation row (``id, output`` rows, docs/scor
 ``length_rule``  the corrector's output for utterances of at least ``min_words`` words, else the top transcript
 ``routed``       as ``length_rule``, and only where the gate's score reaches ``route``: gate plus corrector
 
+Two reference lines sit beside them: ``recogniser_alone`` (every top transcript delivered, nothing held back) and
+``recogniser_score`` (the top transcript, with the same share held back by the recogniser's own score).
+
 Every setting is ranked by the same gate score for the coverage numbers: the ``coverage`` (80%) most trusted
 utterances are delivered, the rest held back, and an empty output counts as an abstention held back first. On
-the delivered set: WER, the meaning-error rate (the headline, docs/meaning_errors.md), the fluent and silent
-meaning-error rates. Comparisons are paired speaker-bootstrap differences between settings on the same
-resamples. :func:`exit_check` reads the rules the layer is judged by: gate plus corrector delivers fewer meaning
-errors than the gated top transcript (the whole interval below zero), is not worse than correcting everything
-(the interval not entirely above zero: a guard, since a corrector worth routing to is worth applying widely,
-and routing is a safeguard and a compute saving), and does not raise the empty rate.
+the delivered set: mean SemScore (the headline, docs/scoring.md), WER and the share not exactly right.
+Comparisons are paired speaker-bootstrap differences between settings on the same resamples. :func:`exit_check`
+reads the rules the layer is judged by: gate plus corrector delivers a higher mean SemScore than the gated top
+transcript (the whole interval above zero), is not worse than correcting everything (the interval not entirely
+below zero: a guard, since a corrector worth routing to is worth applying widely, and routing is a safeguard and
+a compute saving), and does not raise the empty rate.
 
 The gate's own thresholds (``Gate.meta``: abstain, route, min_words) give a second reading, ``at_threshold``:
 the three decisions applied as the service would apply them, with the coverage they reach.
@@ -31,22 +34,22 @@ import numpy as np
 import pandas as pd
 
 from .data import REPO_ROOT
-from .evaluate import aggregate, oracle_outputs, per_utterance, rate_at, speaker_bootstrap, wer_at
+from .evaluate import aggregate, mean_at, oracle_outputs, per_utterance, speaker_bootstrap, wer_at
 from .gate import Gate
 from .metrics import normalize
 
 SETTINGS = ("top1", "everything", "length_rule", "routed")
-FLAGS = ("meaning_error", "meaning_error_fluent", "silent_meaning_error")
+SCORES = ("semscore",)   # measures where higher is better; passed to score_layer as ``scores``
 MODELS_DIR = REPO_ROOT / "models"
-FINAL_GATE = "simple_meaning_error"   # results/gate/final.json; trained by scripts/train_gate.py, not committed
+FINAL_GATE = "simple_semscore"   # results/gate/final.json; trained by scripts/train_gate.py, not committed
 
 
 def load_gate(protocol: str, tag: str = FINAL_GATE, model_dir: Path | str = MODELS_DIR) -> Gate:
-    """The gate trained under ``protocol`` (the demo trains the published one). The two share one training set,
+    """The gate trained under ``protocol`` (the README's setup step trains both). The two share one training set,
     so their scores agree; they differ in the abstain threshold chosen on each protocol's dev rows."""
     path = Path(model_dir) / f"{tag}_{protocol}.joblib"
     if not path.exists():
-        raise FileNotFoundError(f"{path} not found: scripts/setup_demo.py trains it (README.md)")
+        raise FileNotFoundError(f"{path} not found: train it with scripts/train_gate.py (README, Setup, step 5)")
     return Gate.load(path)
 
 
@@ -100,21 +103,29 @@ def standin_outputs(rows: pd.DataFrame, kind: str) -> list[str]:
 
 
 def score_layer(rows: pd.DataFrame, outputs: Sequence[str], p: np.ndarray, *, route: float = 0.5, min_words: int = 4,
-                normalizer: str = "zheng", flags: Mapping | None = None, coverage: float = 0.8, n_boot: int = 1000,
+                normalizer: str = "zheng", scores: Mapping | None = None, coverage: float = 0.8, n_boot: int = 1000,
                 thresholds: Mapping[str, float] | None = None) -> dict:
     """Score one run on ``rows`` (which carry ``hyps``, ``ref``, ``speaker_id``) with gate scores ``p`` (higher is
     more suspect). Returns ``{setting: numbers, "paired": intervals, "at_threshold": ..., "_n": ..., "_config": ...}``.
-    ``flags`` is the meaning-error measure (``{"meaning": MeaningErrors().flags}``); without it only WER and the
-    empty rate are scored. ``n_boot`` of 0 skips the intervals (checkpoint selection reads point estimates)."""
+    ``scores`` is the meaning measure (``{"semscore": SemScore().score}``); without it only WER, the exact-match
+    rate and the empty rate are scored. ``n_boot`` of 0 skips the intervals (checkpoint selection reads point estimates)."""
     d = delivered(rows, outputs, p, route, min_words)
     conf = -d["p"].to_numpy()
     frames, res = {}, {}
     for s in SETTINGS:
-        f = per_utterance(d, d[f"out_{s}"].tolist(), normalizer, flags)
+        f = per_utterance(d, d[f"out_{s}"].tolist(), normalizer, scores=scores)
         frames[s] = f
         res[s] = aggregate(f)
         res[s]["corrected_share"] = float(f["changed"].mean())
         res[s].update(_at(f, conf, coverage, np.arange(len(f))))
+    # two reference lines for the recogniser alone: every top transcript delivered, and the same share held back by
+    # the recogniser's own score instead of the gate's (needs the candidate scores)
+    c = f"{coverage:.0%}"
+    everything_delivered = lambda ix: {k.replace("@100%", f"@{c}"): v for k, v in _at(frames["top1"], conf, 1.0, ix).items()}   # keyed like the 80% lines, for the paired differences
+    conf_raw = d["scores"].str[0].to_numpy(float) if "scores" in d else None
+    res["recogniser_alone"] = {k.split("@")[0]: v for k, v in everything_delivered(np.arange(len(d))).items()}
+    if conf_raw is not None:
+        res["recogniser_score"] = _at(frames["top1"], conf_raw, coverage, np.arange(len(d)))
 
     def paired(ix):
         base = {s: _at(frames[s], conf, coverage, ix) for s in SETTINGS}
@@ -123,6 +134,13 @@ def score_layer(rows: pd.DataFrame, outputs: Sequence[str], p: np.ndarray, *, ro
             for s in SETTINGS[1:]:
                 out[f"{k}:{s}_minus_top1"] = base[s][k] - base["top1"][k]
             out[f"{k}:routed_minus_everything"] = base["routed"][k] - base["everything"][k]
+        alone = everything_delivered(ix)
+        raw = _at(frames["top1"], conf_raw, coverage, ix) if conf_raw is not None else {}
+        for k in base["top1"]:
+            out[f"{k}:routed_minus_recogniser_alone"] = base["routed"][k] - alone[k]
+            if raw:
+                out[f"{k}:routed_minus_recogniser_score"] = base["routed"][k] - raw[k]
+                out[f"{k}:top1_minus_recogniser_score"] = base["top1"][k] - raw[k]
         for s in SETTINGS[1:]:
             out[f"empty:{s}_minus_top1"] = frames[s]["empty"].to_numpy()[ix].mean() - frames["top1"]["empty"].to_numpy()[ix].mean()
         out["empty:routed_minus_everything"] = frames["routed"]["empty"].to_numpy()[ix].mean() - frames["everything"]["empty"].to_numpy()[ix].mean()
@@ -133,18 +151,20 @@ def score_layer(rows: pd.DataFrame, outputs: Sequence[str], p: np.ndarray, *, ro
         res["at_threshold"] = _at_threshold(d, frames, thresholds)
     res["_n"] = {"utterances": int(len(d)), "speakers": int(d["speaker_id"].nunique())}
     res["_config"] = {"route": route, "min_words": min_words, "normalizer": normalizer, "coverage": coverage,
-                      "meaning_errors": flags is not None, "bootstrap_resamples": n_boot}
+                      "semscore": scores is not None, "bootstrap_resamples": n_boot}
     return res
 
 
 def _at(f: pd.DataFrame, conf: np.ndarray, coverage: float, ix: np.ndarray) -> dict[str, float]:
-    """WER and the flag rates of the ``coverage`` most trusted utterances among ``ix``, empty outputs held back first."""
+    """WER, the share not exactly right and the mean scores of the ``coverage`` most trusted utterances among
+    ``ix``, empty outputs held back first."""
     empty = f["empty"].to_numpy(bool)[ix]
     c = f"{coverage:.0%}"
-    out = {f"wer@{c}": wer_at(conf[ix], f["err_output"].to_numpy()[ix], f["n_ref"].to_numpy()[ix], coverage, empty)}
-    for fl in FLAGS:
-        if f"{fl}_output" in f:
-            out[f"{fl}@{c}"] = rate_at(conf[ix], f[f"{fl}_output"].to_numpy(bool)[ix], coverage, empty)
+    out = {f"wer@{c}": wer_at(conf[ix], f["err_output"].to_numpy()[ix], f["n_ref"].to_numpy()[ix], coverage, empty),
+           f"not_exact@{c}": mean_at(conf[ix], ~f["output_correct"].to_numpy(bool)[ix], coverage, empty)}
+    for sc in SCORES:
+        if f"{sc}_output" in f:
+            out[f"{sc}@{c}"] = mean_at(conf[ix], f[f"{sc}_output"].to_numpy(float)[ix], coverage, empty)
     return out
 
 
@@ -160,28 +180,32 @@ def _at_threshold(d: pd.DataFrame, frames: dict[str, pd.DataFrame], t: Mapping[s
     corrected = keep & (p >= t["route"]) & (n_words >= t["min_words"])
     out = {"coverage_reached": float(keep.mean()), "corrected_share": float(corrected.mean()),
            "wer_delivered": float(f["err_output"].to_numpy()[keep].sum() / max(f["n_ref"].to_numpy()[keep].sum(), 1))}
-    for fl in FLAGS:
-        if f"{fl}_output" in f:
-            out[f"{fl}_delivered"] = float(f[f"{fl}_output"].to_numpy(bool)[keep].mean())
+    out["not_exact_delivered"] = float(1 - f["output_correct"].to_numpy(bool)[keep].mean())
+    for sc in SCORES:
+        if f"{sc}_output" in f:
+            out[f"{sc}_delivered"] = float(f[f"{sc}_output"].to_numpy(float)[keep].mean())
     return out
 
 
 # The rules the layer is judged by, as paired differences of gate plus corrector ("routed") against a comparator:
-# (key in results["paired"], kind, label). A headline holds when the whole interval is below 0; a guard fails only
-# when the whole interval is above 0.
+# (key in results["paired"], kind, label). SemScore is better when higher: a headline holds when the whole interval
+# is above 0, and its guard fails only when the whole interval is below 0. The empty rate is better when lower: its
+# guard fails only when the whole interval is above 0.
 EXIT_ROWS = (
-    ("meaning_error@80%:routed_minus_top1", "headline", "meaning errors at 80%: gate+corrector minus gated top-1"),
-    ("meaning_error@80%:routed_minus_everything", "guard", "meaning errors at 80%: gate+corrector minus corrector on everything"),
-    ("meaning_error_fluent@80%:routed_minus_top1", "headline", "fluent meaning errors at 80%: gate+corrector minus gated top-1"),
+    ("semscore@80%:routed_minus_top1", "headline", "SemScore at 80%: gate+corrector minus gated top-1"),
+    ("semscore@80%:routed_minus_everything", "guard_higher", "SemScore at 80%: gate+corrector minus corrector on everything"),
     ("empty:routed_minus_top1", "guard", "empty rate: gate+corrector minus top-1"),
+    ("not_exact@80%:routed_minus_top1", "reported", "not exactly right at 80%: gate+corrector minus gated top-1"),
     ("wer@80%:routed_minus_top1", "reported", "WER at 80%: gate+corrector minus gated top-1"),
 )
 
 
 def verdict(interval: Mapping[str, float], kind: str) -> str:
-    if kind == "headline":
-        return "holds" if interval["hi"] < 0 else "does not hold"
-    if kind == "guard":
+    if kind == "headline":           # higher is better
+        return "holds" if interval["lo"] > 0 else "does not hold"
+    if kind == "guard_higher":       # higher is better
+        return "fails" if interval["hi"] < 0 else "passes"
+    if kind == "guard":              # lower is better
         return "fails" if interval["lo"] > 0 else "passes"
     return "reported"
 
@@ -195,17 +219,16 @@ def exit_check(results: dict) -> pd.DataFrame:
 
 
 TABLE_COLUMNS = {"wer_top1": "top-1 WER", "wer_oracle": "oracle WER", "wer_output": "WER", "noerr_wer_output": "no-err degr.", "corrected_share": "changed",
-                 "meaning_error_output": "mean.err", "meaning_error_fixed": "fixed", "meaning_error_introduced": "introduced",
-                 "meaning_error_fluent_output": "fluent m.e.", "empty_output": "empty",
-                 "wer@80%": "WER@80", "meaning_error@80%": "mean.err@80", "meaning_error_fluent@80%": "fluent@80", "silent_meaning_error@80%": "silent@80"}
+                 "semscore_output": "SemScore", "semscore_closer": "closer", "semscore_further": "further", "exact_output": "exact", "empty_output": "empty",
+                 "wer@80%": "WER@80", "not_exact@80%": "not exact@80", "semscore@80%": "SemScore@80"}
 
 
 def table(results: dict) -> pd.DataFrame:
-    """The harm table for one scored run: one row per setting, with the paired difference against the gated top-1."""
+    """The table for one scored run: one row per setting, with the paired difference against the gated top-1."""
     t = pd.DataFrame({s: {name: results[s][k] for k, name in TABLE_COLUMNS.items() if k in results[s]} for s in SETTINGS}).T
     if results.get("paired"):
         for s in SETTINGS[1:]:
-            p = results["paired"].get(f"meaning_error@80%:{s}_minus_top1")
+            p = results["paired"].get(f"semscore@80%:{s}_minus_top1")
             if p:
-                t.loc[s, "mean.err@80 vs top-1"] = f"{p['estimate']:+.3f} [{p['lo']:+.3f}, {p['hi']:+.3f}]"
+                t.loc[s, "SemScore@80 vs top-1"] = f"{p['estimate']:+.4f} [{p['lo']:+.4f}, {p['hi']:+.4f}]"
     return t.fillna("")

@@ -1,13 +1,15 @@
 """The gate: should the recogniser's top transcript be delivered, sent to the corrector, or held back?
 
-A :class:`Gate` holds one fitted classifier that scores each utterance from the hypothesis list
-alone (``features.featurize``, which never reads the reference), the feature columns it reads,
-and the thresholds that turn the score into a decision. The label it was trained on is recorded
-in ``meta["label"]``: "wrong" (the top transcript differs from what was said) or, once the
-meaning-error measure exists, "meaning_error".
+A :class:`Gate` holds one fitted model that scores each utterance from the hypothesis list alone
+(``features.featurize``, which never reads the reference), the feature columns it reads, and the
+thresholds that turn the score into a decision. What it was trained to predict is recorded in
+``meta["label"]``: "semscore" (the SemScore of the top transcript against what was said, a
+regression; the final gate) or "wrong" (the top transcript differs from what was said, a classifier).
+Either way ``score`` is higher when the top transcript is more suspect: one minus the predicted
+SemScore, or the probability of a wrong transcript.
 
-    gate = Gate.fit(train_rows, labels, model=simple_model)
-    gate.score(rows)          # P(label) per row
+    gate = Gate.fit(train_rows, targets, model=semscore_model)
+    gate.score(rows)          # 1 - predicted SemScore per row (or P(wrong))
     gate.decide(rows)         # "pass" | "correct" | "abstain", once thresholds are in gate.meta
     gate.save(path); Gate.load(path)
 """
@@ -22,8 +24,8 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -34,8 +36,19 @@ SCORE_FREE_FEATURES = ["n_unique", "mean_pairwise_wer", "top1_len"]  # usable wh
 
 
 def simple_model():
-    """Logistic regression on standardized features: the simplest gate, and the one to beat."""
+    """Logistic regression on standardized features: the simplest classifier gate."""
     return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
+
+
+def semscore_model():
+    """Linear regression on standardized features, fitted to the SemScore of the top transcript: the simplest
+    gate that predicts the measure itself, and the one to beat."""
+    return make_pipeline(StandardScaler(), LinearRegression())
+
+
+def boosted_semscore_model():
+    """Gradient-boosted regression on the SemScore of the top transcript."""
+    return HistGradientBoostingRegressor(random_state=0)
 
 
 def boosted_model(speakers: Sequence[str], k: int = 5):
@@ -61,12 +74,18 @@ class Gate:
     def fit(cls, rows: pd.DataFrame, labels: Sequence[bool], model: Callable[[], object] = simple_model,
             columns: Sequence[str] = NBEST_FEATURES, **meta) -> "Gate":
         gate = cls(None, list(columns), dict(meta))
-        gate.model = model().fit(gate._inputs(rows), np.asarray(labels, bool))
+        m = model()
+        y = np.asarray(labels, bool) if hasattr(m, "predict_proba") else np.asarray(labels, float)   # a classifier's label, or a SemScore
+        gate.model = m.fit(gate._inputs(rows), y)
         return gate
 
     def score(self, rows: pd.DataFrame) -> np.ndarray:
-        """P(label) per row; higher means the top transcript is more likely to be bad."""
-        return self.model.predict_proba(self._inputs(rows))[:, 1]
+        """Higher means the top transcript is more suspect: P(label) for a classifier, and one minus the predicted
+        SemScore (kept within 0..1) for a regression."""
+        X = self._inputs(rows)
+        if hasattr(self.model, "predict_proba"):
+            return self.model.predict_proba(X)[:, 1]
+        return np.clip(1.0 - self.model.predict(X), 0.0, 1.0)
 
     def decide(self, rows: pd.DataFrame) -> np.ndarray:
         """``abstain`` when the score reaches ``meta["abstain"]``; otherwise ``correct`` when it

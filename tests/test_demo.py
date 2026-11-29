@@ -7,7 +7,7 @@ import pytest
 
 from capstone.asr import build_list
 from capstone.demo import layer_view, needs_corrector, outcome, tally
-from capstone.features import disputed_counts, featurize
+from capstone.features import disputed_counts
 from capstone.pipeline import listener_state
 
 T = dict(abstain=0.8, flag=0.5, route=0.5, min_words=4)
@@ -22,12 +22,6 @@ def test_disputed_counts_empty_cases():
     assert disputed_counts("", ["a b"]).tolist() == []
     assert disputed_counts("a b", []).tolist() == [0, 0]
     assert disputed_counts("a b", [""]).tolist() == [0, 0]
-
-
-def test_share_dis_words_is_the_share_of_marked_words():
-    hyps = ["turn on the kitchen lights", "turn off the kitchen lights", "turn on the lights"]
-    feats = featurize(pd.DataFrame([{"hyps": hyps, "scores": [-0.1, -0.2, -0.3]}]), ["share_dis_words"])
-    assert feats["share_dis_words"].iloc[0] == pytest.approx((disputed_counts(hyps[0], hyps[1:]) > 0).mean())
 
 
 @pytest.mark.parametrize("p, n_words, expected", [
@@ -110,16 +104,19 @@ def test_tally_counts_what_is_delivered_and_held_back():
     f = pd.DataFrame({
         "p":           [0.1, 0.2, 0.3, 0.4, 0.9],
         "top1_score":  [-0.9, -0.1, -0.2, -0.3, -0.4],      # the recogniser's own score would hold back the first
-        "error_top1":  [False, True, True, False, True],
+        "error_top1":  [False, True, True, False, True],     # not exactly what was said
         "error_layer": [False, False, True, True, True],
+        "semscore_top1":  [1.0, 0.6, 0.5, 1.0, 0.2],
+        "semscore_layer": [1.0, 1.0, 0.5, 0.8, 0.2],
         "changed":     [False, True, False, True, False],
         "empty":       [False] * 5,
     })
     t = tally(f, 0.8)
     assert (t["delivered"], t["held_back"]) == (4, 1)
-    assert t["rate"] == {"recogniser_alone": 0.6, "own_score": 0.75, "gate": 0.5, "layer": 0.5}
-    assert t["count"] == {"errors_recogniser_alone": 3, "errors_delivered": 2, "errors_held_back": 1, "changed": 2, "fixed": 1, "introduced": 1}
-    assert tally(f, 1.0)["rate"]["gate"] == 0.6
+    assert t["not_exact"] == {"recogniser_alone": 0.6, "own_score": 0.75, "gate": 0.5, "layer": 0.5}
+    assert t["semscore"] == pytest.approx({"recogniser_alone": 0.66, "own_score": 0.575, "gate": 0.775, "layer": 0.825})
+    assert t["count"] == {"not_exact_recogniser_alone": 3, "not_exact_delivered": 2, "not_exact_held_back": 1, "changed": 2, "made_exact": 1, "broke_exact": 1}
+    assert tally(f, 1.0)["not_exact"]["gate"] == 0.6
 
 
 def test_build_list_keeps_the_best_five_beams_and_merges_spellings():

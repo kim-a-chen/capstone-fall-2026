@@ -17,6 +17,7 @@ export interface SystemView {
   corrected: boolean;
   original: string | null;
   gate_score: number;
+  predicted_semscore: number;
   gate_decision: "deliver" | "correct" | "hold_back";
   thresholds: { abstain: number; flag: number; route: number; min_words: number };
   corrector: {
@@ -36,9 +37,16 @@ export interface Utterance {
   what_was_said: string | null;
   outcome: string | null;
   outcome_label: string | null;
+  semscore?: { recogniser: number; delivered: number | null } | null;
   recognizer: Recogniser | null;
   source: "live" | "stored" | null;
   latency_ms: Record<string, number> | null;
+}
+
+export interface Both {
+  id: string;
+  what_was_said: string | null;
+  results: Partial<Record<Recogniser, Utterance>>;
 }
 
 export interface Example {
@@ -57,7 +65,6 @@ export interface DemoConfig {
   gate: { abstain: number; flag: number; min_words: number };
   route: { sap: number; torgo: number };
   showcase: { role: string; label: string; id: string }[];
-  replay_complete: boolean; // every test utterance is prepared (the full setup), so any can be drawn
   lead_clip: string | null;
   precomputed: boolean;
 }

@@ -31,22 +31,33 @@ def demo_config() -> dict:
 class Replay:
     def __init__(self):
         self.cfg = demo_config()
-        self.rows = pd.read_json(config.SAP_REPLAY, lines=True, dtype={"id": str})
+        # every test sentence that can be drawn: there after the replay or the full setup, absent after the quick one
+        self.rows = (pd.read_json(config.SAP_REPLAY, lines=True, dtype={"id": str}) if config.SAP_REPLAY.exists()
+                     else pd.DataFrame({"id": pd.Series(dtype=str), "outcome": pd.Series(dtype=str)}))
         self.by_id = {r: i for i, r in enumerate(self.rows["id"])}
+        # the presented examples are development sentences: shown by id, never drawn
+        self.showcase = pd.read_json(config.SAP_SHOWCASE, lines=True, dtype={"id": str}) if config.SAP_SHOWCASE.exists() else self.rows.iloc[:0]
+        self.showcase_by_id = {r: i for i, r in enumerate(self.showcase["id"])}
 
     def outcomes(self) -> list[dict]:
         counts = self.rows["outcome"].value_counts()
-        return [{"outcome": k, "label": v, "n": int(counts.get(k, 0))} for k, v in OUTCOMES.items()]
+        # only outcomes that have sentences: after the quick setup there are none, and the page then offers no draw
+        return [{"outcome": k, "label": v, "n": int(counts.get(k, 0))} for k, v in OUTCOMES.items() if counts.get(k, 0)]
 
-    def utterance(self, i: int) -> dict:
-        r, g = self.rows.iloc[i], self.cfg["gate"]
+    def utterance(self, i: int, rows: pd.DataFrame | None = None) -> dict:
+        r, g = (self.rows if rows is None else rows).iloc[i], self.cfg["gate"]
         view = layer_view(r["hyps"], r["scores"], r["p"], r["output"], abstain=g["abstain"], flag=g["flag"],
                           route=self.cfg["route"]["sap"], min_words=g["min_words"])
+        semscore = None   # absent when the setup was run with --no-semscore
+        if pd.notna(r.get("semscore_top1")):
+            semscore = {"recogniser": float(r["semscore_top1"]), "delivered": None if view["system"]["transcript"] is None else float(r["semscore_layer"])}
         return {"id": r["id"], **view, "what_was_said": r["ref"], "outcome": r["outcome"],
-                "outcome_label": OUTCOMES[r["outcome"]], "source": "stored"}
+                "outcome_label": OUTCOMES[r["outcome"]], "semscore": semscore, "source": "stored"}
 
     def draw(self, outcome: str | None, seed: int | None, utt_id: str | None) -> dict:
         if utt_id is not None:
+            if utt_id in self.showcase_by_id:
+                return self.utterance(self.showcase_by_id[utt_id], self.showcase)
             if utt_id not in self.by_id:
                 raise KeyError(utt_id)
             return self.utterance(self.by_id[utt_id])
@@ -61,7 +72,9 @@ class Engine:
         self.cfg = demo_config()
         self.precomputed = precomputed
         self.clips = json.loads(config.TORGO_CLIPS.read_text()) if config.TORGO_CLIPS.exists() else []
-        self.by_id = {c["id"]: c for c in self.clips}
+        self.test_clips = json.loads(config.TORGO_TEST_CLIPS.read_text()) if config.TORGO_TEST_CLIPS.exists() else []
+        self.pool = json.loads(config.TORGO_POOL.read_text()) if config.TORGO_POOL.exists() else []
+        self.by_id = {c["id"]: c for c in [*self.pool, *self.test_clips, *self.clips]}
         self.gate = load_gate(config.GATE_PROTOCOL)
         self.lock = threading.Lock()          # one utterance at a time through the models
         self.recognisers, self.corrector = {}, None
@@ -85,8 +98,23 @@ class Engine:
         self._score(["turn on the lights", "turn off the lights"], [-0.2, -0.6])   # loads the tagger before the first request
         self._correct(["turn on the lights please", "turn off the lights please"], [-0.2, -0.6])
 
-    def examples(self) -> list[dict]:
-        return [{"id": c["id"], "label": f"Clip {i}", "lead": c["outcome"] == "lead"} for i, c in enumerate(self.clips, 1)]
+    def examples(self, which: str = "demo") -> list[dict]:
+        """The prepared clips of a tab: ``demo`` (one per state) or ``tests`` (the new speech tests)."""
+        clips = self.test_clips if which == "tests" else self.clips
+        return [{"id": c["id"], "label": f"Clip {i}", "lead": c["outcome"] == "lead"} for i, c in enumerate(clips, 1)]
+
+    def pool_outcomes(self) -> list[dict]:
+        """The outcomes a clip can be drawn within (by the released recogniser's stored list), with how many there are."""
+        counts = pd.Series([c["outcome"] for c in self.pool]).value_counts() if self.pool else {}
+        return [{"outcome": k, "label": v, "n": int(counts.get(k, 0))} for k, v in OUTCOMES.items() if counts.get(k, 0)]
+
+    def draw(self, outcome: str | None, seed: int | None) -> dict:
+        """One clip from the pool at random, within ``outcome`` when given."""
+        pool = [c for c in self.pool if outcome is None or c["outcome"] == outcome]
+        if not pool:
+            raise KeyError(outcome)
+        c = pool[int(np.random.default_rng(seed).integers(len(pool)))]
+        return {"id": c["id"], "label": "Another TORGO clip", "lead": False}
 
     def _score(self, hyps: list[str], scores: list[float]) -> float:
         return float(self.gate.score(pd.DataFrame([{"hyps": hyps, "scores": scores}]))[0])
@@ -113,13 +141,23 @@ class Engine:
 
     def run_audio(self, audio: np.ndarray, recognizer: str, utt_id: str = "upload") -> dict:
         if self.precomputed:
-            raise RuntimeError("the backend was started with --precomputed: no recogniser is loaded")
+            raise RuntimeError("no recogniser is loaded: start the backend with --live")
         with self.lock:
             row = self.recognisers[recognizer].nbest(audio)
             latency = {"recogniser": sum(row["latency_ms"].values())}
             view = self._view(row["hyps"], row["scores"], None, latency)
         return {"id": utt_id, **view, "recognizer": recognizer, "source": "live",
                 "latency_ms": {k: round(v, 1) for k, v in latency.items()}}
+
+    def run_both(self, utt_id: str | None = None, audio: np.ndarray | None = None) -> dict:
+        """One clip (a prepared one by id, or uploaded audio) through both recognisers, each followed by the same
+        layer: the two tests of the transfer experiment side by side. The audio is decoded once by each recogniser."""
+        if utt_id is not None:
+            results = {name: self.run_example(utt_id, name) for name in RECOGNISER_NAMES if not self.precomputed or name in self.by_id[utt_id]["stored"]}
+            said = self.by_id[utt_id]["what_was_said"]
+        else:
+            results, said = {name: self.run_audio(audio, name) for name in RECOGNISER_NAMES}, None
+        return {"id": utt_id or "upload", "what_was_said": said, "results": results}
 
     def run_example(self, utt_id: str, recognizer: str) -> dict:
         clip = self.by_id[utt_id]

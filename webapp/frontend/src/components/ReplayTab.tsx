@@ -1,9 +1,9 @@
 /**
- * ReplayTab — Part 1: the evaluated system on the SAP-Hypo5 test utterances.
+ * ReplayTab — the layer on the SAP-Hypo5 benchmark's sentences, where the results were measured.
  *
  * No recogniser runs here: each row is the five-best output of the recogniser the benchmark's authors used, and
- * the layer reads only that list. Four chosen utterances; after the full setup any other can be drawn at random
- * within an outcome.
+ * the layer reads only that list. Four chosen development sentences; any test sentence can be drawn at
+ * random within an outcome.
  */
 import { useEffect, useState } from "react";
 import { drawUtterance, getOutcomes } from "../api";
@@ -35,11 +35,12 @@ export function ReplayTab({ config }: { config: DemoConfig }) {
   return (
     <div className="space-y-5">
       <p className="max-w-3xl text-sm text-gray-600">
-        The benchmark's test set: for each utterance, the candidate list a speech recogniser produced for a speaker with
-        dysarthria. The correction layer reads only that list, so this is its real input and its real output.
+        Sentences from the benchmark: for each one, the list of guesses a speech recogniser produced for a speaker with
+        dysarthria. Our layer reads only that list. The four examples are from the benchmark's development sentences
+        {outcomes.length > 0 ? "; any sentence of its test set can be drawn below." : "."}
       </p>
 
-      {/* The three utterances the talk walks through, one per decision of the gate */}
+      {/* The four prepared sentences */}
       <div className="flex flex-wrap gap-2">
         {showcase.map((ex) => (
           <button
@@ -57,10 +58,10 @@ export function ReplayTab({ config }: { config: DemoConfig }) {
       {error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {utterance && <BeforeAfter utterance={utterance} />}
 
-      {/* Any other test utterance, at random within an outcome: for questions, not for the walk-through */}
-      {config.replay_complete && (
+      {/* Any other test sentence, at random within an outcome: for questions */}
+      {outcomes.length > 0 && (
       <details className="text-sm">
-        <summary className="cursor-pointer font-semibold text-gray-500">Another utterance from the test set</summary>
+        <summary className="cursor-pointer font-semibold text-gray-500">Another sentence from the test set</summary>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <select
             value={outcome}
@@ -68,7 +69,7 @@ export function ReplayTab({ config }: { config: DemoConfig }) {
             className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
             aria-label="Draw from"
           >
-            <option value="">any utterance</option>
+            <option value="">any sentence</option>
             {outcomes.map((o) => (
               <option key={o.outcome} value={o.outcome}>
                 {o.label}
@@ -76,7 +77,7 @@ export function ReplayTab({ config }: { config: DemoConfig }) {
             ))}
           </select>
           <button onClick={draw} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
-            Draw an utterance
+            Draw a sentence
           </button>
         </div>
       </details>

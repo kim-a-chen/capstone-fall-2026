@@ -40,11 +40,19 @@ class System(BaseModel):
     sent_to_corrector: bool
     corrected: bool                      # the corrector's answer differs from the top transcript
     original: Optional[str]              # the top transcript, when corrected
-    gate_score: float                    # the gate's estimate that the top transcript carries a meaning error
+    gate_score: float                    # the gate's score, higher = more suspect (one minus the SemScore it predicts)
+    predicted_semscore: float            # the SemScore the gate predicts for the top transcript
     gate_decision: Literal["deliver", "correct", "hold_back"]
     thresholds: Thresholds
     corrector: Corrector
     candidates: list[Candidate]
+
+
+class Both(BaseModel):
+    """One clip through both recognisers: ``results`` is keyed by recogniser (``sap_tuned``, ``plain``)."""
+    id: str
+    what_was_said: Optional[str] = None
+    results: dict[str, "Utterance"]
 
 
 class Utterance(BaseModel):
@@ -54,6 +62,7 @@ class Utterance(BaseModel):
     what_was_said: Optional[str] = None
     outcome: Optional[str] = None        # capstone.demo.OUTCOMES, where a reference exists
     outcome_label: Optional[str] = None
+    semscore: Optional[dict[str, Optional[float]]] = None   # of the recogniser's transcript and of what was delivered, where a reference exists
     recognizer: Optional[str] = None
     source: Optional[Literal["live", "stored"]] = None
     latency_ms: Optional[dict[str, float]] = None
@@ -63,3 +72,6 @@ class Example(BaseModel):
     id: str
     label: str
     lead: bool
+
+
+Both.model_rebuild()

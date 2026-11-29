@@ -1,8 +1,9 @@
 /**
- * App — the presentation demo (docs/demo.md), in two parts:
- *   Test set replay   the evaluated system on the SAP-Hypo5 test utterances
- *   From audio        the same layer on TORGO recordings, through a recogniser
- * Both show the recogniser alone beside the recogniser with the correction layer.
+ * App — the presentation demo (docs/demo.md), in three tabs:
+ *   Demo               the flow of the layer on three TORGO recordings: one recogniser, then the layer
+ *   Test set replay    the layer on the SAP-Hypo5 benchmark's sentences, where the results were measured
+ *   New speech tests   the two tests on new speech: TORGO recordings under two recognisers, side by side
+ * All three show the recogniser alone beside what is shown with the layer.
  */
 import { useEffect, useState } from "react";
 import { getConfig } from "./api";
@@ -11,12 +12,13 @@ import { ReplayTab } from "./components/ReplayTab";
 import type { DemoConfig } from "./types";
 
 const TABS = [
+  { key: "demo", label: "Demo" },
   { key: "replay", label: "Test set replay" },
-  { key: "audio", label: "From audio" },
+  { key: "tests", label: "New speech tests" },
 ] as const;
 
 export default function App() {
-  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("replay");
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("demo");
   const [config, setConfig] = useState<DemoConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,8 +31,8 @@ export default function App() {
       <header className="border-b bg-white/80 px-6 py-4 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-indigo-700">A correction layer for dysarthric speech recognition</h1>
-            <p className="mt-0.5 text-xs text-gray-500">Deliver, correct, or say it is not sure. Nothing is needed from the speaker in advance.</p>
+            <h1 className="text-xl font-bold tracking-tight text-indigo-700">A layer after the speech recogniser, for dysarthric speech</h1>
+            <p className="mt-0.5 text-xs text-gray-500">It reads the recogniser’s guesses and shows each transcript as Confident, Uncertain or Withheld. No new recordings, and no retraining of the recogniser.</p>
           </div>
           <nav className="inline-flex overflow-hidden rounded-lg border border-gray-300" aria-label="Parts of the demo">
             {TABS.map((t) => (
@@ -53,8 +55,9 @@ export default function App() {
             {error}
           </p>
         )}
+        {config && tab === "demo" && <AudioTab key="demo" config={config} mode="demo" />}
         {config && tab === "replay" && <ReplayTab config={config} />}
-        {config && tab === "audio" && <AudioTab config={config} />}
+        {config && tab === "tests" && <AudioTab key="tests" config={config} mode="tests" />}
       </main>
 
       <footer className="pb-8 text-center text-xs text-gray-400">

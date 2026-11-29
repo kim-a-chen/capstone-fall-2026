@@ -10,11 +10,13 @@ dependencies = [
     "soundfile>=0.13",         # reading audio
     "numpy>=2.0",
     "pandas>=2.2",
-    # the gate and the meaning-error measure
+    # the gate
     "scikit-learn>=1.5",
     "jiwer>=3.0",              # word alignments
-    "spacy>=3.8",              # part-of-speech tags
-    "en-core-web-sm",          # spaCy's small English model, pinned below
+    # SemScore (its code is cloned to third_party/SemScore by the setup) needs these three
+    "bert-score>=0.3.13",
+    "jellyfish>=1.0",
+    "editdistance>=0.8",
     # the corrector
     "torch>=2.4",
     "transformers>=4.45",
@@ -26,9 +28,6 @@ dependencies = [
     "uvicorn>=0.30",
     "python-multipart>=0.0.9", # uploaded audio
 ]
-
-[tool.uv.sources]
-en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [dependency-groups]
 dev = ["pytest>=8.0"]

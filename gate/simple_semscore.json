@@ -1,0 +1,53 @@
+{
+ "name": "simple_semscore",
+ "what": "The gate: a linear regression on six descriptors of the recogniser's list of guesses, predicting the SemScore of the first guess against what was said. The gate's score is one minus that prediction.",
+ "trained_on": "SAP-Hypo5 train split (31,123 sentences); thresholds from its development split. scripts/train_gate.py --label semscore, on the kchen branch.",
+ "columns": [
+  "n_unique",
+  "top1_score",
+  "score_std",
+  "softmax_entropy",
+  "mean_pairwise_wer",
+  "top1_len"
+ ],
+ "scaler": {
+  "mean": [
+   2.6995790894194003,
+   -0.35268680878560266,
+   0.031676103691811036,
+   0.7108080938763515,
+   0.1110267407890319,
+   14.780258972464095
+  ],
+  "scale": [
+   1.5188632229485803,
+   0.1757853566157353,
+   0.03948269711425858,
+   0.45179289738690237,
+   0.14040270264434598,
+   6.179776761006951
+  ]
+ },
+ "regression": {
+  "coef": [
+   -0.06746928537909588,
+   0.1204412291512332,
+   0.016977193802004038,
+   0.007726463447286821,
+   -0.030100735712149874,
+   -0.03660304819736641
+  ],
+  "intercept": 0.8592499923076843
+ },
+ "meta": {
+  "label": "semscore",
+  "protocol": "published",
+  "features": "nbest",
+  "abstain": 0.2883177599272322,
+  "flag": 0.15136254806616165,
+  "route": 0.0,
+  "min_words": 4,
+  "coverage_target": 0.8,
+  "flag_coverage": 0.6
+ }
+}

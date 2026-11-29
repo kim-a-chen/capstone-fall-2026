@@ -1,14 +1,14 @@
 /**
- * StateBadge — what the listener is told about a transcript.
+ * StateBadge — the label shown with a transcript.
  *
- * confident → green, uncertain → amber (words in doubt are marked), not sure → red (nothing is delivered)
+ * confident → green, uncertain → amber (words in doubt are marked), withheld → red (no transcript is shown)
  */
 import type { ListenerState } from "../types";
 
 const CONFIG: Record<ListenerState, { label: string; classes: string; icon: string }> = {
   confident: { label: "Confident", classes: "bg-green-100 text-green-800 border-green-300", icon: "●" },
-  uncertain: { label: "Uncertain: check the marked words", classes: "bg-amber-100 text-amber-900 border-amber-300", icon: "⚠" },
-  not_sure: { label: "Not sure: held back", classes: "bg-red-100 text-red-800 border-red-300", icon: "✕" },
+  uncertain: { label: "Uncertain: the words in doubt are marked", classes: "bg-amber-100 text-amber-900 border-amber-300", icon: "⚠" },
+  not_sure: { label: "Withheld", classes: "bg-red-100 text-red-800 border-red-300", icon: "✕" },
 };
 
 export function StateBadge({ state }: { state: ListenerState }) {

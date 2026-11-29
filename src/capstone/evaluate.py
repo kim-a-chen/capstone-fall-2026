@@ -6,9 +6,11 @@ Everything is scored under a named normalizer and against the top-1 the output s
 so "fixed" and "broken" are always reported next to WER.
 
 - metrics: ``per_utterance`` returns one row per utterance (error counts, correctness);
-  ``aggregate`` turns any such frame into the summary numbers. A new per-utterance measure
-  (for example the meaning-error flags) is a function ``(outputs_n, refs_n) -> array`` passed as
-  ``flags``, or one returning a DataFrame of several boolean columns; each is reported as a rate
+  ``aggregate`` turns any such frame into the summary numbers. A new per-utterance measure is a
+  function ``(outputs_n, refs_n) -> array``. A score in 0..1 where higher is better (SemScore,
+  :mod:`capstone.semscore`) is passed as ``scores`` and reported as its mean for top-1 and output,
+  plus how often the output moved closer to the reference or further from it. A yes/no is passed as
+  ``flags`` (or a function returning a DataFrame of several boolean columns) and reported as a rate
   for top-1 and output, plus how often the output removed or introduced it.
 - slices: ``by_group(frame, column)`` aggregates per value of any column, so a new
   stratification is a new column on the rows.
@@ -31,6 +33,8 @@ from .metrics import normalize, normalize_zheng, oracle, word_errors
 NORMALIZERS: dict[str, Callable[[str], str]] = {"ours": normalize, "zheng": normalize_zheng}
 
 Flag = Callable[[Sequence[str], Sequence[str]], "np.ndarray | pd.DataFrame"]
+Score = Callable[[Sequence[str], Sequence[str]], np.ndarray]
+SCORE_TOLERANCE = 1e-6   # a score has to move by more than this to count as closer or further
 
 
 # --------------------------------------------------------------------------- #
@@ -41,10 +45,11 @@ def per_utterance(
     outputs: Sequence[str] | None = None,
     normalizer: str = "ours",
     flags: Mapping[str, Flag] | None = None,
+    scores: Mapping[str, Score] | None = None,
 ) -> pd.DataFrame:
     """One row per utterance: normalized texts, word errors of top-1, output and oracle,
-    correctness, and any ``flags``. ``rows`` needs ``hyps`` and ``ref`` (raw text); ``outputs``
-    are raw transcripts in row order, top-1 when None. The index of ``rows`` is kept."""
+    correctness, and any ``scores`` and ``flags``. ``rows`` needs ``hyps`` and ``ref`` (raw text);
+    ``outputs`` are raw transcripts in row order, top-1 when None. The index of ``rows`` is kept."""
     norm = NORMALIZERS[normalizer]
     H = [[norm(h) for h in hs] for hs in rows["hyps"]]
     R = [norm(r) for r in rows["ref"]]
@@ -74,6 +79,9 @@ def per_utterance(
         for c in cols:
             f[f"{c}_top1"] = np.asarray(t[c] if isinstance(t, pd.DataFrame) else t)
             f[f"{c}_output"] = np.asarray(o[c] if isinstance(o, pd.DataFrame) else o)
+    for name, fn in (scores or {}).items():
+        f[f"{name}_top1"] = np.asarray(fn(top1, R), float)
+        f[f"{name}_output"] = f[f"{name}_top1"] if outputs is None else np.asarray(fn(O, R), float)
     return f
 
 
@@ -83,8 +91,9 @@ def aggregate(f: pd.DataFrame) -> dict[str, float]:
     WER of top-1, output and oracle; the share of the top-1 to oracle gap the output captured;
     exact-match rates; the NoErr / Err split of Zheng et al. (utterances the top-1 got right,
     and the rest) with the output's WER on each; change accounting (changed, fixed, broken,
-    improved, worsened, empty); and, for every flag, its rate for top-1 and output and how often
-    the output removed (``fixed``) or introduced it.
+    improved, worsened, empty); for every score, its mean for top-1 and output and how often the
+    output moved ``closer`` to the reference or ``further`` from it; and, for every flag, its rate for
+    top-1 and output and how often the output removed (``fixed``) or introduced it.
     """
     n_ref = f["n_ref"].to_numpy()
     tot = max(n_ref.sum(), 1)
@@ -108,6 +117,11 @@ def aggregate(f: pd.DataFrame) -> dict[str, float]:
     for col in f.columns:
         if col.endswith("_top1") and col not in ("err_top1", "top1_correct") and f"{col[:-5]}_output" in f.columns:
             name = col[:-5]
+            if f[col].dtype.kind == "f":   # a score: means, and the share of utterances it moved
+                t, o = f[col].to_numpy(float), f[f"{name}_output"].to_numpy(float)
+                out[f"{name}_top1"], out[f"{name}_output"] = t.mean(), o.mean()
+                out[f"{name}_closer"], out[f"{name}_further"] = (o > t + SCORE_TOLERANCE).mean(), (o < t - SCORE_TOLERANCE).mean()
+                continue
             t, o = f[col].to_numpy(bool), f[f"{name}_output"].to_numpy(bool)
             out[f"{name}_top1"], out[f"{name}_output"] = t.mean(), o.mean()
             out[f"{name}_fixed"], out[f"{name}_introduced"] = (t & ~o).mean(), (~t & o).mean()
@@ -115,9 +129,9 @@ def aggregate(f: pd.DataFrame) -> dict[str, float]:
 
 
 def evaluate(rows: pd.DataFrame, outputs: Sequence[str] | None = None, normalizer: str = "ours",
-             flags: Mapping[str, Flag] | None = None) -> dict[str, float]:
+             flags: Mapping[str, Flag] | None = None, scores: Mapping[str, Score] | None = None) -> dict[str, float]:
     """``aggregate(per_utterance(...))`` in one call, with the normalizer recorded."""
-    return {"normalizer": normalizer, **aggregate(per_utterance(rows, outputs, normalizer, flags))}
+    return {"normalizer": normalizer, **aggregate(per_utterance(rows, outputs, normalizer, flags, scores))}
 
 
 def by_group(f: pd.DataFrame, groups: pd.Series) -> pd.DataFrame:
@@ -165,6 +179,19 @@ def wer_stat(f: pd.DataFrame, cols: Sequence[str] = ("err_top1", "err_output", "
     return stat
 
 
+def score_stat(f: pd.DataFrame, score: str):
+    """A ``stat`` for :func:`speaker_bootstrap`: the mean of ``score`` for top-1 and output, the share of
+    utterances the output moved closer or further, and the paired difference ``output - top1``."""
+    t, o = f[f"{score}_top1"].to_numpy(float), f[f"{score}_output"].to_numpy(float)
+
+    def stat(idx):
+        return {f"{score}_top1": t[idx].mean(), f"{score}_output": o[idx].mean(),
+                f"{score}_closer": (o[idx] > t[idx] + SCORE_TOLERANCE).mean(), f"{score}_further": (o[idx] < t[idx] - SCORE_TOLERANCE).mean(),
+                f"{score}_output_minus_top1": o[idx].mean() - t[idx].mean()}
+
+    return stat
+
+
 def flag_stat(f: pd.DataFrame, flag: str):
     """A ``stat`` for :func:`speaker_bootstrap`: the rate of ``flag`` for top-1 and output, how often
     the output removed or introduced it, and the paired difference ``output - top1``."""
@@ -189,6 +216,16 @@ def rate_at(conf: np.ndarray, flag: np.ndarray, coverage: float = 0.8, empty: np
         conf = np.where(empty, -np.inf, conf)
     k = max(1, int(round(coverage * len(conf))))
     return float(np.asarray(flag, bool)[np.argsort(-conf)[:k]].mean())
+
+
+def mean_at(conf: np.ndarray, values: np.ndarray, coverage: float = 0.8, empty: np.ndarray | None = None) -> float:
+    """Mean of ``values`` (a score per utterance) over the ``coverage`` most confident utterances. Empty
+    outputs are held back first, as in :func:`wer_at`."""
+    conf = np.asarray(conf, float)
+    if empty is not None:
+        conf = np.where(empty, -np.inf, conf)
+    k = max(1, int(round(coverage * len(conf))))
+    return float(np.asarray(values, float)[np.argsort(-conf)[:k]].mean())
 
 
 def wer_at(conf: np.ndarray, err: np.ndarray, n_ref: np.ndarray, coverage: float = 0.8,

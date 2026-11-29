@@ -229,3 +229,6 @@ models/
 
 # The demo's frontend packages: installed by `npm install` in webapp/frontend
 node_modules/
+
+# SemScore's code: cloned by scripts/setup_demo.py
+third_party/

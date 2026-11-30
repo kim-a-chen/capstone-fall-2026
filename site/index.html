@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A layer after the speech recogniser, for dysarthric speech</title>
+  <meta name="description" content="A UC Berkeley MIDS capstone project: a layer that reads a speech recogniser's guesses for dysarthric speech, corrects some transcripts, marks the words in doubt and withholds the transcripts most likely to be wrong.">
+  <link rel="stylesheet" href="site.css?v=BUILD">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-row">
+    <span class="brand">Capstone, Fall 2026</span>
+    <nav aria-label="Sections">
+      <a href="#problem">Problem</a>
+      <a href="#layer">The layer</a>
+      <a href="#demo">Demo</a>
+      <a href="#results">Results</a>
+      <a href="#live">Live app</a>
+      <a href="#credits">Data and models</a>
+      <a href="#team">Team</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">UC Berkeley School of Information · MIDS DATASCI 210</p>
+    <h1>A layer after the speech recogniser, for dysarthric speech</h1>
+    <p class="lead">
+      It reads the recogniser's list of guesses for a sentence. It corrects some transcripts, marks the words in
+      doubt, and withholds the transcripts most likely to be wrong. The recogniser is not changed, and no new
+      recordings are needed from the speaker.
+    </p>
+    <p class="actions">
+      <a class="button primary" href="#demo">Try the demo</a>
+      <a class="button" href="https://github.com/kim-a-chen/capstone-fall-2026/tree/demo">Code and live app</a>
+      <a class="button" href="https://huggingface.co/kim-a-chen/judge-editor-qwen2.5-3b-sap">Our corrector model</a>
+    </p>
+    <p class="byline">Kim Chen · Niha Malhotra · Kevin Pradjinata</p>
+  </div>
+</section>
+
+<main>
+
+<section id="problem" class="band">
+  <div class="wrap narrow">
+    <h2>The problem</h2>
+    <p>
+      Dysarthria is a motor speech disorder. It affects control of the muscles used to speak, so speech can be slow,
+      slurred or quiet. It occurs with conditions such as Parkinson's disease, cerebral palsy, ALS and stroke.
+    </p>
+    <p>
+      Speech recognisers make many errors on dysarthric speech. On the benchmark we used, a recogniser already
+      fine-tuned on speech from people with dysarthria gets 13.6% of words wrong, and 59% of its transcripts differ
+      from what was said by at least one word.
+    </p>
+    <p>
+      The usual ways to do better change the recogniser: fine-tune it on more dysarthric speech, or ask each person
+      to record phrases so it can adapt to their voice. Both need new recordings, and speaking can be effortful for
+      the people who would have to make them.
+    </p>
+    <div class="callout">
+      <h3>Our question</h3>
+      <p>
+        How far can a recogniser's own output be used to improve what a person with dysarthria gets back, with no
+        change to the recogniser and no new recordings?
+      </p>
+    </div>
+  </div>
+</section>
+
+<section id="layer" class="band alt">
+  <div class="wrap">
+    <h2>What the layer does</h2>
+    <p class="narrow-text">
+      A recogniser does not produce one transcript. It produces a ranked list of guesses with a score for each, and
+      normally only the first is kept. Published research has three ideas that use the rest of that list. We combined
+      them into one layer that runs after the recogniser, and measured it.
+    </p>
+
+    <ol class="flow" aria-label="How a sentence goes through the layer">
+      <li>
+        <span class="step">1</span>
+        <h3>The recogniser's guesses</h3>
+        <p>Up to five different transcripts for the sentence, best first, each with the recogniser's score. This list is all the layer reads.</p>
+      </li>
+      <li>
+        <span class="step">2</span>
+        <h3>The gate</h3>
+        <p>A small model looks at how many guesses there are, how much they disagree and how they are scored, and predicts how close the first guess is to what was said.</p>
+      </li>
+      <li>
+        <span class="step">3</span>
+        <h3>The corrector</h3>
+        <p>A language model we fine-tuned reads the guesses and returns one transcript: one of the guesses, or wording of its own.</p>
+      </li>
+      <li>
+        <span class="step">4</span>
+        <h3>What is shown</h3>
+        <p>The transcript with one of three labels, or no transcript at all.</p>
+      </li>
+    </ol>
+
+    <div class="states">
+      <div class="state confident">
+        <span class="badge">● Confident</span>
+        <p>The gate predicts the transcript is close to what was said. It is shown as it is.</p>
+      </div>
+      <div class="state uncertain">
+        <span class="badge">⚠ Uncertain</span>
+        <p>The prediction is lower. The transcript is shown with the words in doubt marked: the words on which the guesses disagree.</p>
+      </div>
+      <div class="state withheld">
+        <span class="badge">✕ Withheld</span>
+        <p>The prediction is among the lowest fifth. No transcript is shown.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="demo" class="band">
+  <div class="wrap">
+    <h2>Demo: the layer on benchmark sentences</h2>
+    <p class="narrow-text">
+      These are sentences from SAP-Hypo5, the benchmark our results were measured on. For each one the page shows
+      what was said, what the recogniser alone produced, and what is shown with our layer. "Show the steps" opens the
+      guesses, the gate's prediction and the corrector's answer. We picked the four examples to show the different
+      decisions the gate makes and how the layer performs in each. Under them, you can draw more test sentences.
+    </p>
+    <iframe id="demo-frame" src="demo/?v=BUILD" title="The layer on benchmark sentences"></iframe>
+  </div>
+</section>
+
+<section id="results" class="band alt">
+  <div class="wrap narrow">
+    <h2>What we measured</h2>
+    <p>
+      We report two measures of what is shown. Word error rate is the share of words that are wrong. SemScore scores
+      a transcript against what was said from 0 to 1, higher being closer; it was built for dysarthric speech and
+      checked against human ratings. Rows are compared only when they withhold the same share of transcripts, because
+      withholding any transcripts raises both measures on its own.
+    </p>
+
+    <h3>On the benchmark</h3>
+    <p class="small">SAP-Hypo5 test set: 2,647 sentences from 100 speakers.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>What is shown</th><th>Mean SemScore</th><th>Word error rate</th></tr>
+        </thead>
+        <tbody>
+          <tr class="group"><td colspan="3">Every transcript shown</td></tr>
+          <tr><td>The recogniser alone</td><td>0.824</td><td>13.6%</td></tr>
+          <tr><td>With the corrector</td><td>0.844</td><td>12.2%</td></tr>
+          <tr class="group"><td colspan="3">One transcript in five withheld</td></tr>
+          <tr><td>Withheld by the recogniser's own confidence</td><td>0.892</td><td>8.5%</td></tr>
+          <tr><td>Withheld by our gate</td><td>0.902</td><td>7.6%</td></tr>
+          <tr><td>Our gate and the corrector</td><td>0.920</td><td>6.2%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li>With nothing withheld, the corrector raises mean SemScore from 0.824 to 0.844.</li>
+      <li>With a fifth withheld, our gate chooses what to withhold slightly better than the recogniser's own confidence: 0.902 against 0.892 (a difference of 0.010, interval 0.005 to 0.014).</li>
+      <li>Adding the corrector behind the gate raises it to 0.920 (0.018 more, interval 0.012 to 0.022).</li>
+    </ul>
+
+    <h3>On new speech</h3>
+    <p>
+      We then ran the same layer, with nothing retrained, on TORGO: recordings of other speakers with dysarthria,
+      449 sentences from four speakers, decoded by two recognisers. The gains did not carry over.
+    </p>
+    <ul>
+      <li>Withholding a fifth still helps: mean SemScore of what is shown rises from 0.89 to 0.96 with either recogniser.</li>
+      <li>Our gate chooses what to withhold no better than the recogniser's own confidence there: 0.957 against 0.955 with Whisper as released, and 0.961 against 0.958 with Whisper tuned on dysarthric speech.</li>
+      <li>The corrector has no measurable effect behind the gate: +0.003 (interval −0.002 to +0.007) and −0.006 (interval −0.019 to +0.004).</li>
+    </ul>
+    <p>
+      With four speakers the intervals are wide. The layer has not been tested with people who would use it, so
+      these are measurements of transcripts, not of whether the labels help anyone.
+    </p>
+  </div>
+</section>
+
+<section id="live" class="band">
+  <div class="wrap narrow">
+    <h2>The live app</h2>
+    <p>
+      The full application takes audio: it runs a recording through a recogniser, then the gate and the corrector,
+      and shows the result the same way as the demo above. It can also run one recording through two recognisers
+      side by side. It needs about 15 GB of models, so it runs on your own computer; one command sets it up.
+    </p>
+    <div class="video-slot" role="img" aria-label="Placeholder for a recording of the live app">
+      <p>A recording of the live app will be added here.</p>
+    </div>
+    <p class="actions">
+      <a class="button primary" href="https://github.com/kim-a-chen/capstone-fall-2026/tree/demo">Run it yourself: code and setup</a>
+    </p>
+  </div>
+</section>
+
+<section id="credits" class="band alt">
+  <div class="wrap narrow">
+    <h2>Data and models</h2>
+    <ul class="credits">
+      <li>
+        <strong>SAP-Hypo5</strong>, the benchmark: lists of guesses, scores and references for sentences by speakers
+        with dysarthria from the Speech Accessibility Project. MIT licence. The sentences in the demo above are from
+        it. <a href="https://huggingface.co/datasets/xiuwenz2/SAP-Hypo5">Dataset</a>
+      </li>
+      <li>
+        <strong>TORGO</strong>, the new speech: recordings of speakers with cerebral palsy or ALS. Free for academic,
+        non-profit use. Rudzicz, Namasivayam and Wolff (2012), <em>Language Resources and Evaluation</em> 46(4).
+        <a href="https://www.cs.toronto.edu/~complingweb/data/TORGO/torgo.html">Database</a>
+      </li>
+      <li>
+        <strong>SemScore</strong>, the measure: Phukon, Zheng and Hasegawa-Johnson (2025), Interspeech.
+        <a href="https://arxiv.org/abs/2506.16528">Paper</a>
+      </li>
+      <li>
+        <strong>Recognisers</strong>: Whisper large-v2 as released, and the same model tuned on Speech Accessibility
+        Project speech, which produced the benchmark's lists.
+      </li>
+      <li>
+        <strong>Corrector</strong>: our adapter for Qwen2.5-3B-Instruct, trained on the benchmark's training
+        sentences. Research, non-commercial use under Qwen's research licence.
+        <a href="https://huggingface.co/kim-a-chen/judge-editor-qwen2.5-3b-sap">Model</a>
+      </li>
+      <li>
+        <strong>Code</strong>: <a href="https://github.com/kim-a-chen/capstone-fall-2026">github.com/kim-a-chen/capstone-fall-2026</a>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section id="team" class="band">
+  <div class="wrap narrow">
+    <h2>Team</h2>
+    <ul class="team">
+      <li><img src="team/kim-chen.jpg" alt="Kim Chen" width="160" height="160"><span>Kim Chen</span></li>
+      <li><img src="team/niha-malhotra.jpg" alt="Niha Malhotra" width="160" height="160"><span>Niha Malhotra</span></li>
+      <li><img src="team/kevin-pradjinata.jpg" alt="Kevin Pradjinata" width="160" height="160"><span>Kevin Pradjinata</span></li>
+    </ul>
+    <p class="small">Master of Information and Data Science, UC Berkeley School of Information. DATASCI 210 capstone, Fall 2026.</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">UC Berkeley MIDS capstone, Fall 2026 · Kim Chen · Niha Malhotra · Kevin Pradjinata</div>
+</footer>
+
+<script>
+  // The demo is a page of this same site, so its content can be measured: the frame takes the height of what
+  // the demo shows, grows and shrinks with it, and the page has one scrollbar, not two.
+  (function () {
+    var frame = document.getElementById("demo-frame");
+    function fit() {
+      try {
+        var root = frame.contentDocument.getElementById("root");
+        if (root) frame.style.height = Math.max(320, Math.ceil(root.getBoundingClientRect().height) + 2) + "px";
+      } catch (e) { /* opened from a file: leave the default height */ }
+    }
+    frame.addEventListener("load", function () {
+      fit();
+      try { new ResizeObserver(fit).observe(frame.contentDocument.getElementById("root")); } catch (e) {}
+    });
+  })();
+</script>
+</body>
+</html>
